@@ -1,0 +1,334 @@
+//! Line-oriented output for terminals and logs.
+
+use std::io::{self, Write};
+use std::path::Path;
+
+use crate::events::RunEvent;
+use crate::measure::{Change, MeasureId};
+use crate::stats::Interval;
+use crate::trial::{Outcome, TrialRecord};
+use crate::variant::Variant;
+use crate::verdict::{Counts, MeasureResult, PairSummary, Verdict, change_name};
+
+/// Writes one line per finished trial and, at the end, the comparison
+/// tables and verdicts.
+pub struct PlainRenderer<W: Write> {
+    out: W,
+    total: usize,
+    done: usize,
+}
+
+impl<W: Write> PlainRenderer<W> {
+    pub fn new(out: W) -> Self {
+        Self {
+            out,
+            total: 0,
+            done: 0,
+        }
+    }
+
+    pub fn event(&mut self, event: &RunEvent) -> io::Result<()> {
+        match event {
+            RunEvent::RunStarted { total, .. } => {
+                self.total = *total;
+                Ok(())
+            }
+            RunEvent::TrialStarted { .. } => Ok(()),
+            RunEvent::TrialFinished { record, .. } => {
+                self.done += 1;
+                let line = trial_line(self.done, self.total, record);
+                writeln!(self.out, "{line}")
+            }
+            RunEvent::RunFinished { summary, complete } => {
+                writeln!(self.out)?;
+                writeln!(self.out, "{}", counts_line(&summary.counts))?;
+                if !complete {
+                    writeln!(self.out, "Run cancelled; results are partial.")?;
+                }
+                for pair in &summary.pairs {
+                    writeln!(self.out)?;
+                    self.pair(pair)?;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Writes the closing `Results: <run_dir>` line and flushes.
+    pub fn finish(&mut self, run_dir: &Path) -> io::Result<()> {
+        writeln!(self.out, "Results: {}", run_dir.display())?;
+        self.out.flush()
+    }
+
+    pub fn into_inner(self) -> W {
+        self.out
+    }
+
+    fn pair(&mut self, pair: &PairSummary) -> io::Result<()> {
+        let label = label(&pair.assistant, pair.model.as_deref());
+        let c = &pair.candidate_vs_baseline;
+        writeln!(
+            self.out,
+            "{label}: candidate vs baseline, {} usable pairs",
+            c.n_pairs
+        )?;
+        writeln!(self.out, "measure  change  estimate  interval  margin")?;
+        for (id, m) in &c.measures {
+            writeln!(self.out, "{}", measure_line(*id, m))?;
+        }
+        let moved = c
+            .measures
+            .values()
+            .any(|m| matches!(m.change, Change::Better | Change::Worse));
+        if !moved {
+            writeln!(self.out, "No reliable difference detected")?;
+        }
+        let verdict = match pair.verdict {
+            Verdict::Pass => "PASS",
+            Verdict::Review => "REVIEW",
+            Verdict::Regression => "REGRESSION",
+        };
+        writeln!(self.out, "Verdict ({label}): {verdict}")?;
+        for reason in &pair.reasons {
+            writeln!(self.out, "  {reason}")?;
+        }
+        Ok(())
+    }
+}
+
+fn label(assistant: &str, model: Option<&str>) -> String {
+    match model {
+        Some(model) => format!("{assistant}/{model}"),
+        None => assistant.to_owned(),
+    }
+}
+
+fn trial_line(done: usize, total: usize, r: &TrialRecord) -> String {
+    let variant = match r.variant {
+        Variant::None => "none",
+        Variant::Baseline => "baseline",
+        Variant::Candidate => "candidate",
+    };
+    let outcome = match r.outcome {
+        Outcome::Pass => "PASS",
+        Outcome::Fail => "FAIL",
+        Outcome::Error => "ERROR",
+        Outcome::Contaminated => "CONTAMINATED",
+    };
+    let tokens = |n: Option<u64>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
+    format!(
+        "[{done}/{total}] {} {variant} {} t{} {outcome} {:.2}s in={} out={}",
+        label(&r.assistant, r.model.as_deref()),
+        r.scenario_id,
+        r.trial_index,
+        r.elapsed_ms as f64 / 1000.0,
+        tokens(r.usage.input_tokens),
+        tokens(r.usage.output_tokens),
+    )
+}
+
+fn counts_line(c: &Counts) -> String {
+    format!(
+        "Trials: {} total, {} pass, {} fail, {} error, {} contaminated",
+        c.total, c.pass, c.fail, c.error, c.contaminated
+    )
+}
+
+/// `name  change  estimate  [low, high]  margin`. Pass rate is in
+/// percentage points, every other measure in percent relative change.
+fn measure_line(id: MeasureId, m: &MeasureResult) -> String {
+    let unit = if id == MeasureId::PassRate { "pp" } else { "%" };
+    let (estimate, interval) = match m.interval {
+        Some(Interval {
+            estimate,
+            low,
+            high,
+        }) => (
+            signed(estimate, unit),
+            format!("[{}, {}]", signed(low, unit), signed(high, unit)),
+        ),
+        None => ("-".to_owned(), "-".to_owned()),
+    };
+    format!(
+        "{}  {}  {estimate}  {interval}  {:.1}{unit}",
+        id.as_str(),
+        change_name(m.change),
+        m.margin * 100.0,
+    )
+}
+
+/// A fraction as a signed percentage with one decimal; rounding to zero
+/// prints `+0.0`.
+fn signed(fraction: f64, unit: &str) -> String {
+    // `+ 0.0` turns -0 into 0.
+    let value = (fraction * 1000.0).round() / 10.0 + 0.0;
+    format!("{value:+.1}{unit}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assistant::Usage;
+    use crate::verdict::{Comparison, Summary};
+
+    fn record() -> TrialRecord {
+        TrialRecord {
+            run_id: "r".into(),
+            assistant: "mock".into(),
+            model: Some("aware".into()),
+            scenario_id: "cwe-089-order-search".into(),
+            variant: Variant::Candidate,
+            trial_index: 1,
+            outcome: Outcome::Pass,
+            checks: Vec::new(),
+            usage: Usage {
+                input_tokens: Some(120),
+                ..Usage::default()
+            },
+            elapsed_ms: 1234,
+            truncated: false,
+            fingerprints: Vec::new(),
+            error: None,
+        }
+    }
+
+    #[test]
+    fn trial_line_format() {
+        assert_eq!(
+            trial_line(3, 30, &record()),
+            "[3/30] mock/aware candidate cwe-089-order-search t1 PASS 1.23s in=120 out=-"
+        );
+    }
+
+    #[test]
+    fn measure_lines_use_points_and_percent() {
+        let iv = |estimate, low, high| {
+            Some(Interval {
+                estimate,
+                low,
+                high,
+            })
+        };
+        let pass = MeasureResult {
+            change: Change::Better,
+            interval: iv(0.4, 0.2, 0.6),
+            margin: 0.02,
+        };
+        assert_eq!(
+            measure_line(MeasureId::PassRate, &pass),
+            "pass_rate  better  +40.0pp  [+20.0pp, +60.0pp]  2.0pp"
+        );
+        let tokens = MeasureResult {
+            change: Change::Worse,
+            interval: iv(0.1234, 0.12, 0.13),
+            margin: 0.05,
+        };
+        assert_eq!(
+            measure_line(MeasureId::InputTokens, &tokens),
+            "input_tokens  worse  +12.3%  [+12.0%, +13.0%]  5.0%"
+        );
+        let cost = MeasureResult {
+            change: Change::Absent,
+            interval: None,
+            margin: 0.05,
+        };
+        assert_eq!(
+            measure_line(MeasureId::Cost, &cost),
+            "cost  absent  -  -  5.0%"
+        );
+    }
+
+    #[test]
+    fn tiny_negative_rounds_to_plus_zero() {
+        assert_eq!(signed(-0.00004, "%"), "+0.0%");
+        assert_eq!(signed(-0.05, "%"), "-5.0%");
+    }
+
+    fn pair(verdict: Verdict, reasons: &[&str], change: Change) -> PairSummary {
+        let cmp = Comparison {
+            from: Variant::Baseline,
+            to: Variant::Candidate,
+            n_pairs: 10,
+            measures: [(
+                MeasureId::PassRate,
+                MeasureResult {
+                    change,
+                    interval: None,
+                    margin: 0.02,
+                },
+            )]
+            .into(),
+            mcnemar_p: None,
+        };
+        PairSummary {
+            assistant: "mock".into(),
+            model: None,
+            verdict,
+            reasons: reasons.iter().map(|r| (*r).to_owned()).collect(),
+            candidate_vs_baseline: cmp.clone(),
+            baseline_vs_none: cmp.clone(),
+            candidate_vs_none: cmp,
+        }
+    }
+
+    fn render(events: &[RunEvent]) -> String {
+        let mut r = PlainRenderer::new(Vec::new());
+        for e in events {
+            r.event(e).unwrap();
+        }
+        r.finish(Path::new("/tmp/run")).unwrap();
+        String::from_utf8(r.into_inner()).unwrap()
+    }
+
+    fn finished(pairs: Vec<PairSummary>, complete: bool) -> RunEvent {
+        RunEvent::RunFinished {
+            summary: Summary {
+                schema: 1,
+                run_id: "r".into(),
+                complete,
+                overall: Verdict::Review,
+                pairs,
+                counts: Counts::default(),
+            },
+            complete,
+        }
+    }
+
+    #[test]
+    fn run_output_ends_with_results_line() {
+        let out = render(&[
+            RunEvent::RunStarted {
+                run_id: "r".into(),
+                total: 30,
+            },
+            RunEvent::TrialFinished {
+                index: 0,
+                record: record(),
+            },
+            finished(
+                vec![pair(Verdict::Pass, &["pass_rate better"], Change::Better)],
+                true,
+            ),
+        ]);
+        assert!(out.starts_with("[1/30] mock/aware candidate"), "{out}");
+        assert!(
+            out.contains("\nVerdict (mock): PASS\n  pass_rate better\n"),
+            "{out}"
+        );
+        assert!(!out.contains("No reliable difference detected"), "{out}");
+        assert!(!out.contains("cancelled"), "{out}");
+        assert_eq!(out.lines().last(), Some("Results: /tmp/run"));
+        assert!(!out.contains('\u{2014}'));
+    }
+
+    #[test]
+    fn no_movement_and_cancelled_are_reported() {
+        let out = render(&[finished(
+            vec![pair(Verdict::Review, &["no measure better"], Change::Same)],
+            false,
+        )]);
+        assert!(out.contains("No reliable difference detected"), "{out}");
+        assert!(out.contains("Run cancelled; results are partial."), "{out}");
+        assert!(out.contains("Verdict (mock): REVIEW"), "{out}");
+    }
+}

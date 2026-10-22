@@ -2,7 +2,10 @@
 
 use clap::Parser;
 use context_yield::cli::{Cli, Command, RunArgs};
-use context_yield::error::ExitCode;
+use context_yield::error::{ExitCode, RunError};
+use context_yield::render::plain::PlainRenderer;
+use context_yield::runner::RunResult;
+use context_yield::verdict::Verdict;
 use tokio_util::sync::CancellationToken;
 
 fn main() -> std::process::ExitCode {
@@ -21,7 +24,7 @@ fn main() -> std::process::ExitCode {
     let runtime = match tokio::runtime::Runtime::new() {
         Ok(runtime) => runtime,
         Err(err) => {
-            eprintln!("error: cannot start the async runtime: {err}");
+            eprintln!("cannot start the async runtime: {err}");
             return ExitCode::RunError.into();
         }
     };
@@ -35,23 +38,44 @@ async fn run(args: RunArgs) -> ExitCode {
     let cancel = CancellationToken::new();
     tokio::spawn(watch_ctrl_c(cancel.clone()));
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
+    let render = tokio::spawn(async move {
+        let mut renderer = PlainRenderer::new(std::io::stdout());
+        while let Some(event) = rx.recv().await {
+            // A closed stdout must not stop the run; artifacts still get written.
+            let _ = renderer.event(&event);
+        }
+        renderer
+    });
 
     let result = context_yield::runner::run(&args, tx, cancel).await;
-    let _ = drain.await;
+    let renderer = render.await;
     match result {
         Ok(result) => {
-            println!("Results: {}", result.run_dir.display());
-            if result.complete {
-                ExitCode::Ok
-            } else {
-                ExitCode::RunError
+            if let Ok(mut renderer) = renderer {
+                let _ = renderer.finish(&result.run_dir);
             }
+            exit_code(&result, args.blocking)
         }
         Err(err) => {
-            eprintln!("error: {err}");
+            // Usage errors read like clap's; run errors stand on their own.
+            if matches!(err, RunError::Usage(_)) {
+                eprintln!("error: {err}");
+            } else {
+                eprintln!("{err}");
+            }
             err.exit_code()
         }
+    }
+}
+
+/// An incomplete run is an error even when its partial data regresses.
+fn exit_code(result: &RunResult, blocking: bool) -> ExitCode {
+    if !result.complete {
+        ExitCode::RunError
+    } else if blocking && result.summary.overall == Verdict::Regression {
+        ExitCode::Regression
+    } else {
+        ExitCode::Ok
     }
 }
 

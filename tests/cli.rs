@@ -164,13 +164,16 @@ fn duplicate_margin_is_usage_error() {
 }
 
 #[test]
-fn local_run_prints_results_path() {
+fn local_run_reports_trials_and_ends_with_results_path() {
     let dir = fixture();
     let out = dir.path().join("out");
     let assert = bin().args(local_run_args(&out)).assert().code(0);
     let stdout = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
-    let line = stdout.trim_end();
+    let line = stdout.lines().last().unwrap();
     let path = line.strip_prefix("Results: ").expect(line);
     assert!(std::path::Path::new(path).join("summary.json").is_file());
-    assert_eq!(stdout.lines().count(), 1);
+    // One trial per scenario and variant: 5 × 3 progress lines.
+    assert_eq!(stdout.lines().filter(|l| l.starts_with('[')).count(), 15);
+    // Five pairs are too few to judge.
+    assert!(stdout.contains("Verdict (mock/aware): REVIEW"), "{stdout}");
 }

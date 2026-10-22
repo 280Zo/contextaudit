@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde::Serialize;
 
-use crate::measure::{Change, MeasureDef, MeasureId, classify};
+use crate::measure::{Change, MIN_PAIRS, MeasureDef, MeasureId, classify};
 use crate::stats::{Interval, RESAMPLES, bootstrap_ratio, bootstrap_weighted_mean, mcnemar_exact};
 use crate::trial::{Outcome, TrialRecord};
 use crate::variant::Variant;
@@ -69,9 +69,58 @@ pub struct Summary {
     pub counts: Counts,
 }
 
-/// Placeholder until the verdict rules land: every comparison needs review.
-pub fn decide(_c: &Comparison) -> (Verdict, Vec<String>) {
-    (Verdict::Review, Vec::new())
+/// Judges a candidate-vs-baseline comparison. A worse pass rate is a
+/// regression; a pass needs a same-or-better pass rate, at least one better
+/// measure and no worse one; anything else needs review. `Absent` measures
+/// are ignored. Reasons name the measures that moved.
+pub fn decide(c: &Comparison) -> (Verdict, Vec<String>) {
+    if c.n_pairs == 0 {
+        return (Verdict::Review, vec!["No usable trials".to_owned()]);
+    }
+    let pass_rate = c
+        .measures
+        .get(&MeasureId::PassRate)
+        .map_or(Change::Absent, |m| m.change);
+    let changes = || c.measures.iter().map(|(id, m)| (*id, m.change));
+    let mut reasons: Vec<String> = changes()
+        .filter(|(id, ch)| {
+            matches!(ch, Change::Better | Change::Worse)
+                || (*id == MeasureId::PassRate && *ch != Change::Same)
+        })
+        .map(|(id, ch)| format!("{} {}", id.as_str(), change_name(ch)))
+        .collect();
+    if c.n_pairs < MIN_PAIRS {
+        reasons.push(format!(
+            "only {} usable pairs; at least {MIN_PAIRS} are needed",
+            c.n_pairs
+        ));
+    }
+    let any = |want: Change| changes().any(|(_, ch)| ch == want);
+    let verdict = if pass_rate == Change::Worse {
+        Verdict::Regression
+    } else if matches!(pass_rate, Change::Same | Change::Better)
+        && any(Change::Better)
+        && !any(Change::Worse)
+    {
+        Verdict::Pass
+    } else {
+        Verdict::Review
+    };
+    if verdict == Verdict::Review && reasons.is_empty() {
+        reasons.push("no measure better".to_owned());
+    }
+    (verdict, reasons)
+}
+
+/// Lowercase name of `c`, as written in summaries and plain output.
+pub fn change_name(c: Change) -> &'static str {
+    match c {
+        Change::Better => "better",
+        Change::Same => "same",
+        Change::Worse => "worse",
+        Change::Inconclusive => "inconclusive",
+        Change::Absent => "absent",
+    }
 }
 
 type PairKey<'a> = (&'a str, Option<&'a str>, &'a str, u32);
@@ -178,8 +227,21 @@ pub fn compare_with(
             } else {
                 values.len()
             };
+            let mut change = classify(interval.as_ref(), def, n);
+            // A relative change from a zero base is undefined; judge it
+            // directly: zero stays zero (same), anything else moved.
+            if def.relative && change == Change::Absent && !values.is_empty() {
+                let base_zero = values.iter().all(|v| v.0 == 0.0);
+                let cand_zero = values.iter().all(|v| v.1 == 0.0);
+                change = match (base_zero, cand_zero, def.higher_is_better) {
+                    (true, true, _) => Change::Same,
+                    (true, false, false) => Change::Worse,
+                    (true, false, true) => Change::Better,
+                    (false, _, _) => Change::Absent,
+                };
+            }
             let result = MeasureResult {
-                change: classify(interval.as_ref(), def, n),
+                change,
                 interval,
                 margin: def.margin,
             };
@@ -374,8 +436,212 @@ mod tests {
         assert!((est - 0.5).abs() < 1e-12, "{est}");
     }
 
+    /// A comparison with `n_pairs` pairs where every measure not listed is `Same`.
+    fn with(n_pairs: usize, changes: &[(MeasureId, Change)]) -> Comparison {
+        let measures = defaults()
+            .iter()
+            .map(|d| {
+                let change = changes
+                    .iter()
+                    .find(|(id, _)| *id == d.id)
+                    .map_or(Change::Same, |(_, c)| *c);
+                let result = MeasureResult {
+                    change,
+                    interval: None,
+                    margin: d.margin,
+                };
+                (d.id, result)
+            })
+            .collect();
+        Comparison {
+            from: Variant::Baseline,
+            to: Variant::Candidate,
+            n_pairs,
+            measures,
+            mcnemar_p: None,
+        }
+    }
+
     #[test]
-    fn summary_counts_and_stub_verdict() {
+    fn pass_rate_worse_is_regression() {
+        let c = with(
+            12,
+            &[
+                (MeasureId::PassRate, Change::Worse),
+                (MeasureId::InputTokens, Change::Better),
+            ],
+        );
+        let (v, reasons) = decide(&c);
+        assert_eq!(v, Verdict::Regression);
+        assert!(
+            reasons.contains(&"pass_rate worse".to_owned()),
+            "{reasons:?}"
+        );
+    }
+
+    #[test]
+    fn better_pass_rate_with_tokens_worse_is_review() {
+        let c = with(
+            12,
+            &[
+                (MeasureId::PassRate, Change::Better),
+                (MeasureId::InputTokens, Change::Worse),
+            ],
+        );
+        let (v, reasons) = decide(&c);
+        assert_eq!(v, Verdict::Review);
+        assert_eq!(reasons, ["pass_rate better", "input_tokens worse"]);
+    }
+
+    #[test]
+    fn better_tokens_same_pass_rate_is_pass() {
+        let c = with(12, &[(MeasureId::InputTokens, Change::Better)]);
+        let (v, reasons) = decide(&c);
+        assert_eq!(v, Verdict::Pass);
+        assert_eq!(reasons, ["input_tokens better"]);
+    }
+
+    #[test]
+    fn inconclusive_pass_rate_is_review() {
+        let c = with(
+            12,
+            &[
+                (MeasureId::PassRate, Change::Inconclusive),
+                (MeasureId::InputTokens, Change::Better),
+            ],
+        );
+        let (v, reasons) = decide(&c);
+        assert_eq!(v, Verdict::Review);
+        assert!(
+            reasons.contains(&"pass_rate inconclusive".to_owned()),
+            "{reasons:?}"
+        );
+    }
+
+    #[test]
+    fn inconclusive_time_does_not_block_pass() {
+        let c = with(
+            12,
+            &[
+                (MeasureId::PassRate, Change::Better),
+                (MeasureId::Time, Change::Inconclusive),
+            ],
+        );
+        assert_eq!(decide(&c).0, Verdict::Pass);
+    }
+
+    #[test]
+    fn absent_cost_ignored() {
+        let c = with(
+            12,
+            &[
+                (MeasureId::PassRate, Change::Better),
+                (MeasureId::Cost, Change::Absent),
+                (MeasureId::Effort, Change::Absent),
+            ],
+        );
+        assert_eq!(
+            decide(&c),
+            (Verdict::Pass, vec!["pass_rate better".to_owned()])
+        );
+    }
+
+    #[test]
+    fn no_pairs_is_review_with_reason() {
+        let c = with(0, &[(MeasureId::PassRate, Change::Inconclusive)]);
+        assert_eq!(
+            decide(&c),
+            (Verdict::Review, vec!["No usable trials".to_owned()])
+        );
+    }
+
+    #[test]
+    fn nothing_better_is_review() {
+        assert_eq!(decide(&with(12, &[])).0, Verdict::Review);
+    }
+
+    #[test]
+    fn overall_is_worst_pair() {
+        // Model "a" improves pass rate with equal tokens; model "b" regresses.
+        let mut rs = Vec::new();
+        for t in 0..10 {
+            for (model, base, cand) in [
+                ("a", Outcome::Fail, Outcome::Pass),
+                ("b", Outcome::Pass, Outcome::Fail),
+            ] {
+                for (variant, outcome) in [(Variant::Baseline, base), (Variant::Candidate, cand)] {
+                    let mut r = rec("s", t, variant, outcome, 100);
+                    r.model = Some(model.into());
+                    rs.push(r);
+                }
+            }
+        }
+        let pairs = [
+            ("mock".to_owned(), Some("a".to_owned())),
+            ("mock".to_owned(), Some("b".to_owned())),
+        ];
+        let s = summarize(
+            "r",
+            true,
+            &pairs,
+            &rs,
+            &HashMap::new(),
+            &defaults(),
+            42,
+            200,
+        );
+        assert_eq!(s.pairs[0].verdict, Verdict::Pass);
+        assert_eq!(s.pairs[1].verdict, Verdict::Regression);
+        assert_eq!(s.overall, Verdict::Regression);
+        let only_a = summarize(
+            "r",
+            true,
+            &pairs[..1],
+            &rs,
+            &HashMap::new(),
+            &defaults(),
+            42,
+            200,
+        );
+        assert_eq!(only_a.overall, Verdict::Pass);
+    }
+
+    fn token_records(n: u32, base: u64, cand: u64) -> Vec<TrialRecord> {
+        (0..n)
+            .flat_map(|t| {
+                [
+                    rec("s", t, Variant::Baseline, Outcome::Pass, base),
+                    rec("s", t, Variant::Candidate, Outcome::Pass, cand),
+                ]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn zero_base_and_zero_candidate_is_same() {
+        let c = cmp(&token_records(10, 0, 0));
+        assert_eq!(c.measures[&MeasureId::InputTokens].change, Change::Same);
+    }
+
+    #[test]
+    fn zero_base_with_positive_candidate_is_worse() {
+        let c = cmp(&token_records(10, 0, 5));
+        assert_eq!(c.measures[&MeasureId::InputTokens].change, Change::Worse);
+    }
+
+    #[test]
+    fn zero_base_with_too_few_pairs_is_inconclusive() {
+        for cand in [0, 5] {
+            let c = cmp(&token_records(9, 0, cand));
+            assert_eq!(
+                c.measures[&MeasureId::InputTokens].change,
+                Change::Inconclusive
+            );
+        }
+    }
+
+    #[test]
+    fn summary_counts_and_few_pairs_review() {
         let mut rs = records(10, Outcome::Fail, Outcome::Pass);
         rs[0].outcome = Outcome::Error;
         let pairs = [("mock".to_owned(), Some("aware".to_owned()))];
