@@ -222,7 +222,7 @@ fn scenario(id: String, entry: Entry, line: usize) -> Option<Scenario> {
 pub(crate) fn check_url_override(value: &str) -> Result<String, PackError> {
     let local = value.starts_with("file://") || Path::new(value).is_absolute();
     if !local || value.contains("::") || value.starts_with('-') {
-        return Err(PackError::BadSourceUrl(value.to_owned()));
+        return Err(PackError::BadSourceUrl);
     }
     Ok(value.to_owned())
 }
@@ -774,7 +774,20 @@ mod tests {
             "-u",
         ] {
             let err = check_url_override(bad).unwrap_err();
-            assert!(matches!(err, PackError::BadSourceUrl(_)), "{bad}: {err:?}");
+            assert!(matches!(err, PackError::BadSourceUrl), "{bad}: {err:?}");
+        }
+    }
+
+    #[test]
+    fn bad_url_override_is_not_echoed() {
+        let err = check_url_override("https://user:token@example.org/x").unwrap_err();
+        assert!(matches!(err, PackError::BadSourceUrl), "{err:?}");
+        let msg = err.to_string();
+        assert!(msg.contains(URL_ENV), "{msg}");
+        assert!(msg.contains("file://"), "{msg}");
+        for leaked in ["token", "user", "example.org"] {
+            assert!(!msg.contains(leaked), "{msg}");
+            assert!(!format!("{err:?}").contains(leaked), "{err:?}");
         }
     }
 

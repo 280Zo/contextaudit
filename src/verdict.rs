@@ -220,24 +220,27 @@ pub fn compare_with(
                 let ws: Vec<f64> = values.iter().map(|v| v.2).collect();
                 bootstrap_weighted_mean(&deltas, &ws, resamples, seed)
             };
-            // With no values at all, judge on the usable pair count so that
-            // too few pairs reads as inconclusive and enough reads as absent.
-            let n = if values.is_empty() {
-                n_pairs
+            // A measure the assistant never reported is left out at any pair
+            // count. With no pairs at all there is nothing to tell apart.
+            let mut change = if values.is_empty() && n_pairs > 0 {
+                Change::Absent
             } else {
-                values.len()
+                classify(interval.as_ref(), def, values.len())
             };
-            let mut change = classify(interval.as_ref(), def, n);
-            // A relative change from a zero base is undefined; judge it
-            // directly: zero stays zero (same), anything else moved.
+            // A relative change from a zero base is undefined. For counted
+            // quantities zero stays zero (same) and anything more is worse;
+            // time and effort from a zero base say nothing and stay absent.
             if def.relative && change == Change::Absent && !values.is_empty() {
+                let zero_base_counts = matches!(
+                    def.id,
+                    MeasureId::InputTokens | MeasureId::OutputTokens | MeasureId::Cost
+                );
                 let base_zero = values.iter().all(|v| v.0 == 0.0);
                 let cand_zero = values.iter().all(|v| v.1 == 0.0);
-                change = match (base_zero, cand_zero, def.higher_is_better) {
-                    (true, true, _) => Change::Same,
-                    (true, false, false) => Change::Worse,
-                    (true, false, true) => Change::Better,
-                    (false, _, _) => Change::Absent,
+                change = match (zero_base_counts && base_zero, cand_zero) {
+                    (true, true) => Change::Same,
+                    (true, false) => Change::Worse,
+                    (false, _) => Change::Absent,
                 };
             }
             let result = MeasureResult {
@@ -405,11 +408,76 @@ mod tests {
     }
 
     #[test]
-    fn too_few_pairs_makes_every_measure_inconclusive() {
+    fn too_few_pairs_makes_every_reported_measure_inconclusive() {
         let c = cmp(&records(9, Outcome::Fail, Outcome::Pass));
         for (id, m) in &c.measures {
-            assert_eq!(m.change, Change::Inconclusive, "{id:?}");
+            let want = match id {
+                // The fixture reports only input tokens.
+                MeasureId::OutputTokens | MeasureId::Cost | MeasureId::Effort => Change::Absent,
+                _ => Change::Inconclusive,
+            };
+            assert_eq!(m.change, want, "{id:?}");
         }
+    }
+
+    #[test]
+    fn never_reported_measure_is_absent_at_any_pair_count() {
+        for n in [1, 9, 10, 12] {
+            let c = cmp(&records(n, Outcome::Fail, Outcome::Pass));
+            assert_eq!(c.measures[&MeasureId::Cost].change, Change::Absent, "{n}");
+            assert_eq!(c.measures[&MeasureId::Effort].change, Change::Absent, "{n}");
+        }
+    }
+
+    /// `n` passing pairs where every record carries the given time, turns,
+    /// output tokens and cost on each side.
+    fn usage_records(
+        n: u32,
+        base: (u64, u32, u64, f64),
+        cand: (u64, u32, u64, f64),
+    ) -> Vec<TrialRecord> {
+        (0..n)
+            .flat_map(|t| {
+                [(Variant::Baseline, base), (Variant::Candidate, cand)].map(
+                    |(variant, (ms, turns, out, cost))| {
+                        let mut r = rec("s", t, variant, Outcome::Pass, 100);
+                        r.elapsed_ms = ms;
+                        r.usage.turns = Some(turns);
+                        r.usage.output_tokens = Some(out);
+                        r.usage.cost_usd = Some(cost);
+                        r
+                    },
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn time_with_zero_base_is_absent() {
+        let c = cmp(&usage_records(10, (0, 1, 1, 1.0), (3, 1, 1, 1.0)));
+        assert_eq!(c.measures[&MeasureId::Time].change, Change::Absent);
+        let c = cmp(&usage_records(10, (0, 1, 1, 1.0), (0, 1, 1, 1.0)));
+        assert_eq!(c.measures[&MeasureId::Time].change, Change::Absent);
+    }
+
+    #[test]
+    fn effort_with_zero_base_is_absent() {
+        let c = cmp(&usage_records(10, (100, 0, 1, 1.0), (100, 4, 1, 1.0)));
+        assert_eq!(c.measures[&MeasureId::Effort].change, Change::Absent);
+        let c = cmp(&usage_records(10, (100, 0, 1, 1.0), (100, 0, 1, 1.0)));
+        assert_eq!(c.measures[&MeasureId::Effort].change, Change::Absent);
+    }
+
+    #[test]
+    fn zero_base_rule_still_applies_to_output_tokens_and_cost() {
+        let c = cmp(&usage_records(10, (100, 1, 0, 0.0), (100, 1, 7, 0.5)));
+        assert_eq!(c.measures[&MeasureId::OutputTokens].change, Change::Worse);
+        assert_eq!(c.measures[&MeasureId::Cost].change, Change::Worse);
+        let c = cmp(&usage_records(10, (100, 1, 0, 0.0), (100, 1, 0, 0.0)));
+        assert_eq!(c.measures[&MeasureId::OutputTokens].change, Change::Same);
+        assert_eq!(c.measures[&MeasureId::Cost].change, Change::Same);
+        let c = cmp(&usage_records(9, (100, 1, 0, 0.0), (100, 1, 7, 0.5)));
+        assert_eq!(c.measures[&MeasureId::Cost].change, Change::Inconclusive);
     }
 
     #[test]

@@ -5,8 +5,6 @@ use context_yield::cli::{Cli, Command, DownloadablePack, FetchArgs, PackCommand,
 use context_yield::error::{ExitCode, RunError};
 use context_yield::pack::securityeval::{self, FetchOutcome};
 use context_yield::render::plain::PlainRenderer;
-use context_yield::runner::RunResult;
-use context_yield::verdict::Verdict;
 use tokio_util::sync::CancellationToken;
 
 fn main() -> std::process::ExitCode {
@@ -83,7 +81,7 @@ async fn run(args: RunArgs) -> ExitCode {
             if let Ok(mut renderer) = renderer {
                 let _ = renderer.finish(&result.run_dir);
             }
-            exit_code(&result, args.blocking)
+            result.exit_code(args.blocking)
         }
         Err(err) => {
             // Usage errors read like clap's; run errors stand on their own.
@@ -94,17 +92,6 @@ async fn run(args: RunArgs) -> ExitCode {
             }
             err.exit_code()
         }
-    }
-}
-
-/// An incomplete run is an error even when its partial data regresses.
-fn exit_code(result: &RunResult, blocking: bool) -> ExitCode {
-    if !result.complete {
-        ExitCode::RunError
-    } else if blocking && result.summary.overall == Verdict::Regression {
-        ExitCode::Regression
-    } else {
-        ExitCode::Ok
     }
 }
 

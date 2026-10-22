@@ -164,9 +164,9 @@ pub enum PackError {
     #[error("downloaded dataset.jsonl has {found} lines, expected {expected}; nothing was saved")]
     LineCount { expected: usize, found: usize },
     #[error(
-        "CONTEXT_YIELD_SECURITYEVAL_URL must be a file:// URL or an absolute local path; got {0:?}"
+        "CONTEXT_YIELD_SECURITYEVAL_URL is not accepted: it must be a file:// URL or an absolute local path (its value is not shown)"
     )]
-    BadSourceUrl(String),
+    BadSourceUrl,
     #[error("dataset.jsonl line {line}: {reason}")]
     Dataset { line: usize, reason: &'static str },
 }

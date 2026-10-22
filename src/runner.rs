@@ -15,14 +15,14 @@ use crate::artifacts::{
 use crate::assistant::{Assistant, build_assistant};
 use crate::backend::{Backend, build_backend};
 use crate::cli::{BackendKind, RunArgs};
-use crate::error::RunError;
+use crate::error::{ExitCode, RunError};
 use crate::events::RunEvent;
 use crate::measure::{MIN_PAIRS, MeasureDef, apply_overrides, defaults};
 use crate::pack::{Pack, ResolvedPack, Scenario, resolve_pack};
 use crate::stats::{RESAMPLES, SEED};
 use crate::trial::{TrialContext, TrialRecord, run_trial};
 use crate::variant::{Variant, VariantFiles, load_folder};
-use crate::verdict::{Summary, summarize};
+use crate::verdict::{Summary, Verdict, summarize};
 
 /// Longest a single assistant invocation may run.
 pub const TRIAL_TIMEOUT: Duration = Duration::from_secs(300);
@@ -36,6 +36,20 @@ pub struct RunResult {
     pub run_dir: PathBuf,
     pub summary: Summary,
     pub complete: bool,
+}
+
+impl RunResult {
+    /// The process exit code. An incomplete run is an error even when its
+    /// partial data regresses; a regression fails only in blocking mode.
+    pub fn exit_code(&self, blocking: bool) -> ExitCode {
+        if !self.complete {
+            ExitCode::RunError
+        } else if blocking && self.summary.overall == Verdict::Regression {
+            ExitCode::Regression
+        } else {
+            ExitCode::Ok
+        }
+    }
 }
 
 /// Internal knobs. Production always uses [`RunOptions::default`].
@@ -412,6 +426,44 @@ mod tests {
     use crate::assistant::mock::MockAssistant;
     use crate::assistant::{AssistantOutput, ImageRef, Invocation, StagedFile};
     use crate::backend::ExecResult;
+    fn result(complete: bool, overall: Verdict) -> RunResult {
+        let mut summary = crate::verdict::summarize(
+            "r",
+            complete,
+            &[],
+            &[],
+            &HashMap::new(),
+            &defaults(),
+            SEED,
+            10,
+        );
+        summary.overall = overall;
+        RunResult {
+            run_dir: PathBuf::from("results/r"),
+            summary,
+            complete,
+        }
+    }
+
+    #[test]
+    fn exit_code_precedence() {
+        let cases = [
+            (false, Verdict::Regression, true, ExitCode::RunError),
+            (false, Verdict::Pass, false, ExitCode::RunError),
+            (true, Verdict::Regression, true, ExitCode::Regression),
+            (true, Verdict::Regression, false, ExitCode::Ok),
+            (true, Verdict::Review, true, ExitCode::Ok),
+            (true, Verdict::Review, false, ExitCode::Ok),
+            (true, Verdict::Pass, true, ExitCode::Ok),
+        ];
+        for (complete, overall, blocking, want) in cases {
+            assert_eq!(
+                result(complete, overall).exit_code(blocking),
+                want,
+                "{complete} {overall:?} {blocking}"
+            );
+        }
+    }
 
     /// The mock, but claiming it needs an isolated backend.
     struct Isolated(MockAssistant);

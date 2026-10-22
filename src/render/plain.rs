@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::events::RunEvent;
 use crate::measure::{Change, MeasureId};
 use crate::stats::Interval;
-use crate::trial::{Outcome, TrialRecord};
+use crate::trial::{Outcome, TrialRecord, sanitize};
 use crate::variant::Variant;
 use crate::verdict::{Counts, MeasureResult, PairSummary, Verdict, change_name};
 
@@ -117,7 +117,7 @@ fn trial_line(done: usize, total: usize, r: &TrialRecord) -> String {
         Outcome::Contaminated => "CONTAMINATED",
     };
     let tokens = |n: Option<u64>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
-    format!(
+    let mut line = format!(
         "[{done}/{total}] {} {variant} {} t{} {outcome} {:.2}s in={} out={}",
         label(&r.assistant, r.model.as_deref()),
         r.scenario_id,
@@ -125,7 +125,13 @@ fn trial_line(done: usize, total: usize, r: &TrialRecord) -> String {
         r.elapsed_ms as f64 / 1000.0,
         tokens(r.usage.input_tokens),
         tokens(r.usage.output_tokens),
-    )
+    );
+    // The error names ids, codes and a bounded stderr excerpt, never
+    // prompt or response text.
+    if let (Outcome::Error, Some(error)) = (r.outcome, &r.error) {
+        line.push_str(&format!(" ({})", sanitize(error)));
+    }
+    line
 }
 
 fn counts_line(c: &Counts) -> String {
@@ -199,6 +205,26 @@ mod tests {
             trial_line(3, 30, &record()),
             "[3/30] mock/aware candidate cwe-089-order-search t1 PASS 1.23s in=120 out=-"
         );
+    }
+
+    #[test]
+    fn error_line_names_sanitized_error() {
+        let mut r = record();
+        r.outcome = Outcome::Error;
+        r.error = Some("exited with code 1: a\x1b[31m\u{202E}b\u{200B}c\u{2066}\td\r\n".into());
+        assert_eq!(
+            trial_line(3, 30, &r),
+            "[3/30] mock/aware candidate cwe-089-order-search t1 ERROR 1.23s in=120 out=- (exited with code 1: a?[31m?b?c?\td??)"
+        );
+        r.error = None;
+        assert!(trial_line(3, 30, &r).ends_with("ERROR 1.23s in=120 out=-"));
+    }
+
+    #[test]
+    fn non_error_line_has_no_error_suffix() {
+        let mut r = record();
+        r.error = Some("cleanup failed: x".into());
+        assert!(trial_line(3, 30, &r).ends_with("PASS 1.23s in=120 out=-"));
     }
 
     #[test]

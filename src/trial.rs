@@ -172,14 +172,29 @@ fn score(record: &mut TrialRecord, ctx: &TrialContext<'_>, result: &ExecResult) 
     };
 }
 
-/// "exited with code N" plus at most the first 200 bytes of stderr, with
-/// control characters other than tab shown as `?`.
+/// `text` with control characters other than tab, and the zero-width and
+/// bidirectional formatting characters, shown as `?`.
+pub(crate) fn sanitize(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            let hidden = matches!(
+                c,
+                '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+            );
+            if (c.is_control() && c != '\t') || hidden {
+                '?'
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+/// "exited with code N" plus at most the first 200 bytes of stderr,
+/// passed through [`sanitize`].
 fn exit_message(code: i64, stderr: &[u8]) -> String {
     let head = &stderr[..stderr.len().min(STDERR_EXCERPT_BYTES)];
-    let excerpt: String = String::from_utf8_lossy(head)
-        .chars()
-        .map(|c| if c.is_control() && c != '\t' { '?' } else { c })
-        .collect();
+    let excerpt = sanitize(&String::from_utf8_lossy(head));
     if excerpt.is_empty() {
         format!("exited with code {code}")
     } else {
@@ -352,6 +367,13 @@ mod tests {
         assert!(!error.contains("TAIL"));
         let zs = error.chars().filter(|&c| c == 'z').count();
         assert_eq!(zs, 200 - "\x1b[31mbad\tthing\r\n".len());
+    }
+
+    #[test]
+    fn stderr_excerpt_hides_bidi_and_format_characters() {
+        let bidi = "a\u{200B}\u{200F}\u{202A}\u{202E}\u{2066}\u{2069}b\u{2070}";
+        let msg = exit_message(1, bidi.as_bytes());
+        assert_eq!(msg, "exited with code 1: a??????b\u{2070}");
     }
 
     #[tokio::test]

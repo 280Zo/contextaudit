@@ -398,7 +398,20 @@ async fn create_started(
     image: &str,
     run_id: &str,
 ) -> Result<String, BackendError> {
-    let body = ContainerCreateBody {
+    let created = docker
+        .create_container(None, container_body(image, run_id))
+        .await
+        .map_err(docker_err("create container"))?;
+    if let Err(e) = prepare_started(docker, &created.id).await {
+        let _ = remove(docker, &created.id).await;
+        return Err(e);
+    }
+    Ok(created.id)
+}
+
+/// The create request for one trial container.
+fn container_body(image: &str, run_id: &str) -> ContainerCreateBody {
+    ContainerCreateBody {
         image: Some(image.to_owned()),
         cmd: Some(vec!["sleep".to_owned(), "86400".to_owned()]),
         user: Some(USER.to_owned()),
@@ -411,20 +424,13 @@ async fn create_started(
             security_opt: Some(vec!["no-new-privileges".to_owned()]),
             pids_limit: Some(PIDS_LIMIT),
             memory: Some(MEMORY_BYTES),
+            // Equal to `memory`, so swap adds nothing: 1 GiB is a hard cap.
+            memory_swap: Some(MEMORY_BYTES),
             readonly_rootfs: Some(false),
             ..Default::default()
         }),
         ..Default::default()
-    };
-    let created = docker
-        .create_container(None, body)
-        .await
-        .map_err(docker_err("create container"))?;
-    if let Err(e) = prepare_started(docker, &created.id).await {
-        let _ = remove(docker, &created.id).await;
-        return Err(e);
     }
-    Ok(created.id)
 }
 
 /// Starts the container and creates an empty `/work` owned by nobody, so an
@@ -546,6 +552,26 @@ mod tests {
             name: name.into(),
             digest: digest.into(),
         }
+    }
+
+    #[test]
+    fn container_body_isolates_and_caps_memory_with_no_swap() {
+        let body = container_body("busybox@sha256:x", "run-1");
+        assert_eq!(body.user.as_deref(), Some(USER));
+        assert_eq!(body.network_disabled, Some(true));
+        assert_eq!(body.labels.unwrap()[RUN_LABEL], "run-1");
+        let host = body.host_config.unwrap();
+        assert_eq!(host.network_mode.as_deref(), Some("none"));
+        assert_eq!(host.cap_drop, Some(vec!["ALL".to_owned()]));
+        assert_eq!(
+            host.security_opt,
+            Some(vec!["no-new-privileges".to_owned()])
+        );
+        assert_eq!(host.pids_limit, Some(256));
+        assert_eq!(host.memory, Some(1024 * 1024 * 1024));
+        assert_eq!(host.memory_swap, host.memory);
+        assert_eq!(host.binds, None);
+        assert_eq!(host.mounts, None);
     }
 
     #[test]
