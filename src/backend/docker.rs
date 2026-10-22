@@ -57,6 +57,8 @@ struct Shared {
     pools: Mutex<HashMap<String, Pool>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
     closed: AtomicBool,
+    #[cfg(test)]
+    label_sweep: Mutex<Option<tests::LabelSweep>>,
 }
 
 /// What a creation task does with its result. Returns a container id that the
@@ -191,6 +193,10 @@ impl DockerBackend {
 
     /// Lists every container with this run's label and force-removes it.
     async fn remove_labeled(&self, docker: &Docker) -> Result<(), BackendError> {
+        #[cfg(test)]
+        if let Some(sweep) = lock(&self.shared.label_sweep).as_ref() {
+            return sweep();
+        }
         let filters = HashMap::from([("label", vec![format!("{RUN_LABEL}={}", self.run_id)])]);
         let options = ListContainersOptionsBuilder::default()
             .all(true)
@@ -264,19 +270,16 @@ impl Backend for DockerBackend {
         }))
     }
 
-    /// Refuses further acquires, removes labeled containers, waits for every
-    /// in-flight creation, then sweeps the label again for anything created
-    /// during the first pass.
+    /// Refuses further acquires, waits for every in-flight creation and its
+    /// cleanup, then sweeps the label without competing with those tasks.
     async fn shutdown(&self) -> Result<(), BackendError> {
         let tasks = self.close();
         let docker = self.client()?;
-        let first = self.remove_labeled(docker).await;
         for handle in tasks {
             let _ = handle.await;
         }
         lock(&self.shared.pools).clear();
-        let second = self.remove_labeled(docker).await;
-        first.and(second)
+        self.remove_labeled(docker).await
     }
 
     fn isolates(&self) -> bool {
@@ -545,6 +548,9 @@ fn header(kind: tar::EntryType, mode: u32, size: u64) -> tar::Header {
 mod tests {
     use super::*;
 
+    // Replace only the external label sweep; shutdown and task joining stay real.
+    pub(super) type LabelSweep = Box<dyn Fn() -> Result<(), BackendError> + Send + Sync>;
+
     const HEX: &str = "bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e";
 
     fn img(name: &str, digest: &str) -> ImageRef {
@@ -660,6 +666,51 @@ mod tests {
                 "{bad:?}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn shutdown_waits_for_creation_cleanup_before_label_sweep() {
+        let backend = DockerBackend::new("ordering", 0);
+        let cleanup_finished = Arc::new(AtomicBool::new(false));
+        let sweep_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (release, released) = tokio::sync::oneshot::channel();
+        let finished = Arc::clone(&cleanup_finished);
+        lock(&backend.shared.tasks).push(tokio::spawn(async move {
+            // Model a tracked creation task paused before its removal completes.
+            released.await.unwrap();
+            finished.store(true, Ordering::SeqCst);
+        }));
+        lock(&backend.shared.pools).insert("busybox".into(), Pool::default());
+        let shared = Arc::downgrade(&backend.shared);
+        let sweeps = Arc::clone(&sweep_count);
+        *lock(&backend.shared.label_sweep) = Some(Box::new(move || {
+            assert!(
+                cleanup_finished.load(Ordering::SeqCst),
+                "label sweep ran before tracked creation cleanup completed"
+            );
+            assert!(lock(&shared.upgrade().unwrap().pools).is_empty());
+            sweeps.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }));
+
+        let mut shutdown = Box::pin(backend.shutdown());
+        // Poll to the first suspension point, without sleeps or scheduler races.
+        assert!(futures_util::poll!(shutdown.as_mut()).is_pending());
+        assert!(backend.is_closed());
+        assert!(lock(&backend.shared.tasks).is_empty());
+        assert_eq!(sweep_count.load(Ordering::SeqCst), 0);
+        let image = img("busybox", &format!("sha256:{HEX}"));
+        assert!(matches!(
+            backend.acquire(&image).await,
+            Err(BackendError::ShutDown)
+        ));
+
+        release.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), shutdown)
+            .await
+            .expect("shutdown did not finish after creation cleanup was released")
+            .unwrap();
+        assert_eq!(sweep_count.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]

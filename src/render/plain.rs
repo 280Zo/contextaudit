@@ -10,6 +10,9 @@ use crate::trial::{Outcome, TrialRecord, sanitize};
 use crate::variant::Variant;
 use crate::verdict::{Counts, MeasureResult, PairSummary, Verdict, change_name};
 
+/// Maximum UTF-8 bytes in the displayed error reason, including any ellipsis.
+const ERROR_REASON_BYTES: usize = 1024;
+
 /// Writes one line per finished trial and, at the end, the comparison
 /// tables and verdicts.
 pub struct PlainRenderer<W: Write> {
@@ -126,10 +129,19 @@ fn trial_line(done: usize, total: usize, r: &TrialRecord) -> String {
         tokens(r.usage.input_tokens),
         tokens(r.usage.output_tokens),
     );
-    // The error names ids, codes and a bounded stderr excerpt, never
-    // prompt or response text.
+    // The error names ids, codes and a stderr excerpt, never prompt or
+    // response text. Bound the final sanitized reason, including cleanup errors.
     if let (Outcome::Error, Some(error)) = (r.outcome, &r.error) {
-        line.push_str(&format!(" ({})", sanitize(error)));
+        let mut reason = sanitize(error);
+        if reason.len() > ERROR_REASON_BYTES {
+            let mut end = ERROR_REASON_BYTES - "...".len();
+            while !reason.is_char_boundary(end) {
+                end -= 1;
+            }
+            reason.truncate(end);
+            reason.push_str("...");
+        }
+        line.push_str(&format!(" ({reason})"));
     }
     line
 }
@@ -218,6 +230,57 @@ mod tests {
         );
         r.error = None;
         assert!(trial_line(3, 30, &r).ends_with("ERROR 1.23s in=120 out=-"));
+    }
+
+    #[test]
+    fn error_line_caps_backend_error_including_cleanup_suffix() {
+        for backend_bytes in [980, 2000] {
+            let mut r = record();
+            r.outcome = Outcome::Error;
+            let error = format!(
+                "exec failed: {}; cleanup failed: exec failed: {}",
+                "x".repeat(backend_bytes),
+                "y".repeat(2000)
+            );
+            r.error = Some(error.clone());
+            let line = trial_line(3, 30, &r);
+            let reason = line.split_once(" (").unwrap().1.strip_suffix(')').unwrap();
+            assert!(reason.len() <= 1024, "reason bytes: {}", reason.len());
+            assert_eq!(reason, format!("{}...", &error[..1021]));
+            assert_eq!(r.error.as_deref(), Some(error.as_str()));
+        }
+    }
+
+    #[test]
+    fn error_line_caps_multibyte_reason_on_char_boundary() {
+        let mut r = record();
+        r.outcome = Outcome::Error;
+        r.error = Some("é".repeat(600));
+        let line = trial_line(3, 30, &r);
+        let reason = line.split_once(" (").unwrap().1.strip_suffix(')').unwrap();
+        assert!(reason.len() <= 1024, "reason bytes: {}", reason.len());
+        assert_eq!(reason, format!("{}...", "é".repeat(510)));
+        assert!(!reason.contains('\u{fffd}'));
+    }
+
+    #[test]
+    fn error_line_sanitizes_before_applying_byte_cap() {
+        let mut r = record();
+        r.outcome = Outcome::Error;
+        let hidden = "\x1b\r\n\u{200B}\u{200F}\u{202A}\u{202E}\u{2066}\u{2069}";
+        // Sanitization shrinks this multi-byte input to exactly the byte cap.
+        let error = format!("{}{}\t", hidden.repeat(113), "a".repeat(6));
+        r.error = Some(error.clone());
+        let line = trial_line(3, 30, &r);
+        let reason = line.split_once(" (").unwrap().1.strip_suffix(')').unwrap();
+        assert_eq!(reason.len(), 1024);
+        assert_eq!(reason, format!("{}aaaaaa\t", "?".repeat(1017)));
+
+        r.error = Some(format!("{error}z"));
+        let line = trial_line(3, 30, &r);
+        let reason = line.split_once(" (").unwrap().1.strip_suffix(')').unwrap();
+        assert_eq!(reason.len(), 1024);
+        assert_eq!(reason, format!("{}aaaa...", "?".repeat(1017)));
     }
 
     #[test]

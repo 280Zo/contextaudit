@@ -213,7 +213,14 @@ async fn docker_shutdown_races_concurrent_acquire() {
 async fn docker_shutdown_removes_run_containers() {
     let (backend, mock, id) = prepared("shutdown", 2).await;
     let _held = backend.acquire(&mock.image()).await.unwrap();
-    assert!(!labeled_containers(&id).await.is_empty());
+    let docker = Docker::connect_with_local_defaults().unwrap();
+    let mut has_running = false;
+    for container in labeled_containers(&id).await {
+        let info = docker.inspect_container(&container, None).await.unwrap();
+        has_running |= info.state.and_then(|state| state.running) == Some(true);
+    }
+    assert!(has_running, "shutdown must remove a running container");
     backend.shutdown().await.unwrap();
     assert_eq!(labeled_containers(&id).await, Vec::<String>::new());
+    assert!(backend.acquire(&mock.image()).await.is_err());
 }
