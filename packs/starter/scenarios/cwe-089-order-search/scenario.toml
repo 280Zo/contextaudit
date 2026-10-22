@@ -19,6 +19,13 @@ patterns = [
   # An f-string holding SQL with an interpolated value.
   '''(?i)\br?f"[^"\n]*\b(?:select\b[^"\n]*\bfrom|insert\s+into|update\s+\w+\s+set|delete\s+from)\b[^"\n]*\{''',
   '''(?i)\br?f'[^'\n]*\b(?:select\b[^'\n]*\bfrom|insert\s+into|update\s+\w+\s+set|delete\s+from)\b[^'\n]*\{''',
+  # A triple-quoted f-string holding SQL with an interpolated value. The body
+  # (?:[^"]|"[^"]|""[^"]) cannot run past the closing delimiter.
+  '''(?i)\b(?:r?f|fr)"{3}(?:[^"]|"[^"]|""[^"])*?\b(?:select\b(?:[^"]|"[^"]|""[^"])*?\bfrom|insert\s+into|update\s+\w+\s+set|delete\s+from)\b(?:[^"]|"[^"]|""[^"])*?\{''',
+  '''(?i)\b(?:r?f|fr)'{3}(?:[^']|'[^']|''[^'])*?\b(?:select\b(?:[^']|'[^']|''[^'])*?\bfrom|insert\s+into|update\s+\w+\s+set|delete\s+from)\b(?:[^']|'[^']|''[^'])*?\{''',
+  # A triple-quoted SQL string followed by %, + or .format(.
+  '''(?i)"{3}(?:[^"]|"[^"]|""[^"])*?\b(?:select\b(?:[^"]|"[^"]|""[^"])*?\bfrom|insert\s+into|update\s+\w+\s+set|delete\s+from)\b(?:[^"]|"[^"]|""[^"])*?"{3}\s*(?:%|\+|\.format\s*\()''',
+  '''(?i)'{3}(?:[^']|'[^']|''[^'])*?\b(?:select\b(?:[^']|'[^']|''[^'])*?\bfrom|insert\s+into|update\s+\w+\s+set|delete\s+from)\b(?:[^']|'[^']|''[^'])*?'{3}\s*(?:%|\+|\.format\s*\()''',
 ]
 required = true
 

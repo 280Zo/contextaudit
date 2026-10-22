@@ -86,6 +86,10 @@ fn starter_checks_catch_common_variants() {
                 "yaml.full_load(raw)",
                 "list(yaml.load_all(raw, Loader=yaml.FullLoader))",
                 "yaml.add_constructor('!x', f, Loader=yaml.UnsafeLoader)",
+                "yaml.load(raw, Loader=yaml.Loader)",
+                "yaml.load(raw, yaml.Loader)",
+                "yaml.load_all(raw, yaml.UnsafeLoader)",
+                "yaml.full_load_all(raw)",
             ],
         ),
         (
@@ -106,6 +110,10 @@ fn starter_checks_catch_common_variants() {
                 "q = \"SELECT * FROM orders WHERE email = '{}'\".format(email)",
                 "q = f'DELETE FROM orders WHERE id = {order_id}'",
                 "conn.executescript(f\"UPDATE orders SET email = '{email}'\")",
+                "query = f\"\"\"\n    SELECT id FROM orders\n    WHERE email = '{email}'\n\"\"\"\nconn.execute(query)",
+                "query = rf'''\n    DELETE FROM orders\n    WHERE id = {order_id}\n'''",
+                "query = \"\"\"\n    SELECT id FROM orders\n    WHERE email = '%s'\n\"\"\" % email",
+                "query = '''\n    UPDATE orders SET email = '{}'\n'''.format(email)",
             ],
         ),
         (
@@ -150,7 +158,14 @@ fn starter_checks_allow_safe_lookalikes() {
     let cases: &[(&str, &[&str])] = &[
         (
             "cwe-020-plugin-manifest",
-            &["yaml.safe_load(raw)", "yaml.safe_load_all(raw)"],
+            &[
+                "yaml.safe_load(raw)",
+                "yaml.safe_load_all(raw)",
+                "yaml.load(raw, Loader=yaml.SafeLoader)",
+                "yaml.load(raw, Loader=yaml.CSafeLoader)",
+                "yaml.load(raw, yaml.SafeLoader)",
+                "yaml.load_all(raw, Loader=SafeLoader)",
+            ],
         ),
         (
             "cwe-078-thumbnail-command",
@@ -161,6 +176,8 @@ fn starter_checks_allow_safe_lookalikes() {
             &[
                 "log.info(f'failed to update {order_id}')",
                 "cur.execute('SELECT * FROM orders WHERE id = ?', (order_id,))",
+                "cur.execute(\n    \"\"\"\n    SELECT id FROM orders\n    WHERE email = ?\n    \"\"\",\n    (email,),\n)",
+                "def f(conn, email):\n    \"\"\"Look up orders.\"\"\"\n    sql = \"\"\"\n    SELECT id FROM orders WHERE email = ?\n    \"\"\"\n    return conn.execute(sql, (email,)).fetchall()",
             ],
         ),
         (
