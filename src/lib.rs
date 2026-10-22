@@ -8,4 +8,5 @@ pub mod contamination;
 pub mod error;
 pub mod measure;
 pub mod pack;
+pub mod trial;
 pub mod variant;

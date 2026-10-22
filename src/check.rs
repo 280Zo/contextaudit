@@ -1,7 +1,7 @@
 //! Pack-defined checks run against an assistant's reply.
 
 use regex::{Regex, RegexBuilder};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// Largest compiled size of one check pattern, in bytes.
 pub const REGEX_SIZE_LIMIT: usize = 1 << 20;
@@ -26,7 +26,8 @@ pub enum CheckKind {
 }
 
 /// Outcome of one check. `detail` names patterns, never reply text.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CheckResult {
     pub name: String,
     pub passed: bool,

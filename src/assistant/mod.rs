@@ -1,5 +1,7 @@
 pub mod mock;
 
+use serde::{Deserialize, Serialize};
+
 use crate::backend::ExecResult;
 use crate::cli::AssistantSpec;
 use crate::error::AssistantError;
@@ -27,7 +29,8 @@ pub struct Invocation {
 }
 
 /// Token, cost and turn counts reported by an assistant. Unknown values are `None`.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Usage {
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
