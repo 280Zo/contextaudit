@@ -30,3 +30,12 @@ pub enum ParseError {
     )]
     Margin(String),
 }
+
+/// Errors from building an assistant adapter.
+#[derive(Debug, thiserror::Error)]
+pub enum AssistantError {
+    #[error("unknown assistant {0:?}: expected one of mock")]
+    Unknown(String),
+    #[error("invalid mock mode {0:?}: expected one of aware, vulnerable, safe, empty")]
+    MockMode(String),
+}
