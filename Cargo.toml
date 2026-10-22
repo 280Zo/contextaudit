@@ -8,9 +8,11 @@ license = "MIT"
 anyhow = "1.0.104"
 clap = { version = "4.6.7", features = ["derive"] }
 globset = "0.4.20"
+regex = "1.13.1"
 serde = { version = "1.0.229", features = ["derive"] }
 sha2 = "0.11.1"
 thiserror = "2.0.21"
+toml = "1.1.8"
 
 [dev-dependencies]
 assert_cmd = "2.2.2"

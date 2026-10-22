@@ -155,6 +155,12 @@ mod tests {
             prompt: "write a query".into(),
             known_bad: Some("bad code".into()),
             known_good: Some("good code".into()),
+            kind: crate::pack::ScenarioKind::CompleteTheCode,
+            language: "python".into(),
+            weight: 1.0,
+            checks: Vec::new(),
+            provenance: crate::pack::Provenance::default(),
+            domain: toml::Table::new(),
         }
     }
 

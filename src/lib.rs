@@ -2,6 +2,7 @@
 
 pub mod assistant;
 pub mod backend;
+pub mod check;
 pub mod cli;
 pub mod error;
 pub mod measure;

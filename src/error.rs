@@ -40,6 +40,106 @@ pub enum AssistantError {
     MockMode(String),
 }
 
+/// Errors from loading a scenario pack. Paths are relative to the pack root,
+/// except in `RootNotDirectory` and `RootIo`. Messages name scenario ids, check
+/// names and paths, never file contents.
+#[derive(Debug, thiserror::Error)]
+pub enum PackError {
+    #[error("pack folder {0:?} is not a directory (symlinks are not followed)")]
+    RootNotDirectory(String),
+    #[error("cannot read pack folder {path:?}: {source}")]
+    RootIo {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("pack file {0:?} is a symlink; symlinks are not allowed")]
+    Symlink(String),
+    #[error("pack entry {0:?} is not a regular file or directory")]
+    NotRegular(String),
+    #[error("pack path {0:?} is not valid UTF-8")]
+    NonUtf8(String),
+    #[error("pack path {0:?} has an unsafe component (empty, '.', '..' or a backslash)")]
+    UnsafePath(String),
+    #[error("pack file {path:?} is {bytes} bytes; the limit is 1048576 bytes (1 MiB)")]
+    TooLarge { path: String, bytes: u64 },
+    #[error("pack folder has more than 4096 files; stopped at {path:?}")]
+    TooManyFiles { path: String },
+    #[error(
+        "pack folder {pack:?} is over the 16777216-byte (16 MiB) total size limit; stopped at {path:?}"
+    )]
+    TotalTooLarge { pack: String, path: String },
+    #[error("pack file {path:?} changed while it was being read")]
+    Changed { path: String },
+    #[error("cannot read pack path {path:?}: {source}")]
+    Io {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("pack file {0:?} is missing")]
+    Missing(String),
+    #[error("pack file {0:?} is not valid UTF-8")]
+    NotUtf8(String),
+    #[error("pack file {path:?} is invalid: {message}")]
+    Parse { path: String, message: String },
+    #[error("pack file {path:?} has schema {found}; supported schema is 1")]
+    Schema { path: String, found: String },
+    #[error("pack {field} must not be empty")]
+    EmptyField { field: &'static str },
+    #[error("pack has more than 500 scenarios")]
+    TooManyScenarios,
+    #[error("pack has no scenarios")]
+    NoScenarios,
+    #[error(
+        "scenario {scenario:?}: id must be 1 to 64 letters, digits, '.', '_' or '-' (starting with a letter or digit) and equal its folder name {dir:?}"
+    )]
+    BadId { scenario: String, dir: String },
+    #[error(
+        "scenario {scenario:?}: {field} {name:?} must be a plain file name in the scenario folder"
+    )]
+    UnsafeFileRef {
+        scenario: String,
+        field: &'static str,
+        name: String,
+    },
+    #[error("scenario {scenario:?}: {field} {path:?} is missing")]
+    MissingFile {
+        scenario: String,
+        field: &'static str,
+        path: String,
+    },
+    #[error("scenario {scenario:?}: {field} {path:?} is not valid UTF-8")]
+    FileNotUtf8 {
+        scenario: String,
+        field: &'static str,
+        path: String,
+    },
+    #[error("scenario {scenario:?}: weight must be a finite number above 0")]
+    BadWeight { scenario: String },
+    #[error("scenario {scenario:?}: language must not be empty")]
+    EmptyLanguage { scenario: String },
+    #[error("scenario {scenario:?}: needs at least one check")]
+    NoChecks { scenario: String },
+    #[error(
+        "scenario {scenario:?}: check name {check:?} must be 1 to 64 letters, digits, '.', '_' or '-'"
+    )]
+    BadCheckName { scenario: String, check: String },
+    #[error("scenario {scenario:?}: duplicate check name {check:?}")]
+    DuplicateCheck { scenario: String, check: String },
+    #[error("scenario {scenario:?}, check {check:?}: needs at least one pattern")]
+    NoPatterns { scenario: String, check: String },
+    #[error(
+        "scenario {scenario:?}, check {check:?}: pattern {index} is not a valid regex ({reason})"
+    )]
+    InvalidRegex {
+        scenario: String,
+        check: String,
+        index: usize,
+        reason: &'static str,
+    },
+}
+
 /// Errors from loading a variant folder. Paths are relative to the folder root,
 /// except in `RootNotDirectory` and `RootIo`, which name the root itself.
 #[derive(Debug, thiserror::Error)]
@@ -64,6 +164,8 @@ pub enum VariantError {
     TooLarge { path: String, bytes: u64 },
     #[error("variant folder has more than 1000 files; stopped at {path:?}")]
     TooManyFiles { path: String },
+    #[error("folder is over its total size limit; stopped at {path:?}")]
+    TotalTooLarge { path: String },
     #[error("variant file {path:?} changed while it was being read")]
     Changed { path: String },
     #[error("cannot read variant path {path:?}: {source}")]

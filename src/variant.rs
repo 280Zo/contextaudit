@@ -47,6 +47,15 @@ pub struct FileEntry {
 /// folders with more than [`MAX_FILES`] files are rejected. Errors name the
 /// offending path relative to `root`.
 pub fn load_folder(root: &Path) -> Result<VariantFiles, VariantError> {
+    load_folder_limited(root, MAX_FILES, u64::MAX)
+}
+
+/// [`load_folder`] with caller-chosen limits on file count and total bytes.
+pub(crate) fn load_folder_limited(
+    root: &Path,
+    max_files: usize,
+    max_total_bytes: u64,
+) -> Result<VariantFiles, VariantError> {
     let root_meta = fs::symlink_metadata(root).map_err(|source| VariantError::RootIo {
         path: root.display().to_string(),
         source,
@@ -56,6 +65,7 @@ pub fn load_folder(root: &Path) -> Result<VariantFiles, VariantError> {
     }
 
     let mut files = BTreeMap::new();
+    let mut total_bytes: u64 = 0;
     let mut pending: Vec<(PathBuf, String)> = vec![(root.to_path_buf(), String::new())];
     while let Some((dir, prefix)) = pending.pop() {
         let mut entries = Vec::new();
@@ -86,10 +96,14 @@ pub fn load_folder(root: &Path) -> Result<VariantFiles, VariantError> {
             } else if kind.is_dir() {
                 subdirs.push((path, key));
             } else if kind.is_file() {
-                if files.len() >= MAX_FILES {
+                if files.len() >= max_files {
                     return Err(VariantError::TooManyFiles { path: key });
                 }
                 let contents = read_bounded(&path, &key, &meta)?;
+                total_bytes = total_bytes.saturating_add(contents.len() as u64);
+                if total_bytes > max_total_bytes {
+                    return Err(VariantError::TotalTooLarge { path: key });
+                }
                 files.insert(key, contents);
             } else {
                 return Err(VariantError::NotRegular(key));
