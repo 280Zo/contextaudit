@@ -38,6 +38,10 @@ pub enum AssistantError {
     Unknown(String),
     #[error("invalid mock mode {0:?}: expected one of aware, vulnerable, safe, empty")]
     MockMode(String),
+    #[error(
+        "the mock assistant cannot run pack {pack:?}: scenario {scenario:?} has no known_good reference code, which the mock needs to answer"
+    )]
+    NeedsKnownGood { pack: String, scenario: String },
 }
 
 /// Errors from loading a scenario pack. Paths are relative to the pack root,
@@ -138,6 +142,33 @@ pub enum PackError {
         index: usize,
         reason: &'static str,
     },
+    #[error("cannot find a folder for the context-yield cache; set CONTEXT_YIELD_HOME")]
+    NoCacheRoot,
+    #[error("cannot {op} {path:?}: {source}")]
+    CacheIo {
+        op: &'static str,
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("SecurityEval is not downloaded. Run: context-yield pack fetch securityeval")]
+    NotDownloaded,
+    #[error("git is not installed or not on PATH; it is needed to download SecurityEval")]
+    GitMissing,
+    #[error("git {step} failed: {detail}")]
+    Git { step: &'static str, detail: String },
+    #[error("git {step} did not finish within 120 seconds and was stopped")]
+    GitTimeout { step: &'static str },
+    #[error("downloaded dataset.jsonl has sha256 {found}, expected {expected}; nothing was saved")]
+    HashMismatch { expected: String, found: String },
+    #[error("downloaded dataset.jsonl has {found} lines, expected {expected}; nothing was saved")]
+    LineCount { expected: usize, found: usize },
+    #[error(
+        "CONTEXT_YIELD_SECURITYEVAL_URL must be a file:// URL or an absolute local path; got {0:?}"
+    )]
+    BadSourceUrl(String),
+    #[error("dataset.jsonl line {line}: {reason}")]
+    Dataset { line: usize, reason: &'static str },
 }
 
 /// Errors from a trial backend. Messages name paths, images and operations,

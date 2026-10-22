@@ -33,6 +33,7 @@ impl<W: Write> PlainRenderer<W> {
                 self.total = *total;
                 Ok(())
             }
+            RunEvent::Notice { message } => writeln!(self.out, "{message}"),
             RunEvent::TrialStarted { .. } => Ok(()),
             RunEvent::TrialFinished { record, .. } => {
                 self.done += 1;

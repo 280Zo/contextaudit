@@ -25,11 +25,36 @@ pub struct Cli {
 pub enum Command {
     /// Run a pack against the none, baseline and candidate variants.
     Run(RunArgs),
+    /// Manage downloadable scenario packs.
+    #[command(subcommand)]
+    Pack(PackCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PackCommand {
+    /// Download a pack into your per-user cache, for your own use.
+    Fetch(FetchArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct FetchArgs {
+    /// Pack to download.
+    #[arg(value_enum)]
+    pub name: DownloadablePack,
+    /// Download again even when a valid copy is cached.
+    #[arg(long)]
+    pub force: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum DownloadablePack {
+    Securityeval,
 }
 
 #[derive(Debug, Args)]
 pub struct RunArgs {
-    /// Scenario pack folder.
+    /// Scenario pack folder, or `securityeval` for the downloaded SecurityEval
+    /// set (give a local folder with that name as `./securityeval`).
     #[arg(long)]
     pub pack: PathBuf,
     /// Folder holding the current context files.

@@ -18,7 +18,7 @@ use crate::cli::{BackendKind, RunArgs};
 use crate::error::RunError;
 use crate::events::RunEvent;
 use crate::measure::{MIN_PAIRS, MeasureDef, apply_overrides, defaults};
-use crate::pack::{Pack, Scenario, load_pack};
+use crate::pack::{Pack, ResolvedPack, Scenario, resolve_pack};
 use crate::stats::{RESAMPLES, SEED};
 use crate::trial::{TrialContext, TrialRecord, run_trial};
 use crate::variant::{Variant, VariantFiles, load_folder};
@@ -75,10 +75,11 @@ pub async fn run_with(
     options: &RunOptions,
 ) -> Result<RunResult, RunError> {
     let defs = apply_overrides(defaults(), &args.margins).map_err(RunError::Usage)?;
-    let pack = load_pack(&args.pack)?;
+    let ResolvedPack { pack, notice } = resolve_pack(&args.pack)?;
     let baseline = load_variant("baseline", &args.baseline)?;
     let candidate = load_variant("candidate", &args.candidate)?;
     let assistants = build_assistants(args)?;
+    check_pack(&assistants, &pack)?;
 
     let now = Utc::now();
     let run_id = format!(
@@ -99,6 +100,7 @@ pub async fn run_with(
         options,
         defs,
         pack,
+        notice,
         baseline,
         candidate,
         assistants,
@@ -153,6 +155,14 @@ fn pair_label(a: &dyn Assistant) -> String {
     }
 }
 
+/// Refuses a pack any chosen assistant cannot run.
+fn check_pack(assistants: &[Box<dyn Assistant>], pack: &Pack) -> Result<(), RunError> {
+    for assistant in assistants {
+        assistant.check_pack(pack)?;
+    }
+    Ok(())
+}
+
 /// Refuses assistants that need isolation when the backend gives none.
 fn check_isolation(assistants: &[Box<dyn Assistant>], isolates: bool) -> Result<(), RunError> {
     if isolates {
@@ -183,6 +193,7 @@ struct Plan<'a> {
     options: &'a RunOptions,
     defs: Vec<MeasureDef>,
     pack: Pack,
+    notice: Option<String>,
     baseline: VariantFiles,
     candidate: VariantFiles,
     assistants: Vec<Box<dyn Assistant>>,
@@ -248,6 +259,11 @@ impl Plan<'_> {
             run_id: self.run_id.clone(),
             total: items.len(),
         });
+        if let Some(message) = &self.notice {
+            let _ = events.send(RunEvent::Notice {
+                message: message.clone(),
+            });
+        }
 
         let mut records = Vec::with_capacity(items.len());
         let mut complete = true;
@@ -436,6 +452,19 @@ mod tests {
         assert!(matches!(err, RunError::NeedsIsolation(ref n) if n == "strict"));
         assert!(check_isolation(&assistants, true).is_ok());
         assert!(check_isolation(&assistants[..1], false).is_ok());
+    }
+
+    #[test]
+    fn mock_refuses_pack_without_known_good() {
+        let assistants: Vec<Box<dyn Assistant>> = vec![Box::new(MockAssistant::new(None).unwrap())];
+        let mut pack =
+            crate::pack::load_pack(&Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/starter"))
+                .unwrap();
+        assert!(check_pack(&assistants, &pack).is_ok());
+        pack.scenarios[0].known_good = None;
+        let err = check_pack(&assistants, &pack).unwrap_err();
+        assert!(matches!(err, RunError::Assistant(_)), "{err:?}");
+        assert!(err.to_string().contains("known_good"), "{err}");
     }
 
     #[test]

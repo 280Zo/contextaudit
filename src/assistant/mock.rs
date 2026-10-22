@@ -3,7 +3,7 @@
 use super::{Assistant, AssistantOutput, ImageRef, Invocation, StagedFile, Usage};
 use crate::backend::ExecResult;
 use crate::error::AssistantError;
-use crate::pack::Scenario;
+use crate::pack::{Pack, Scenario};
 
 pub const NAME: &str = "mock";
 
@@ -97,6 +97,16 @@ impl Assistant for MockAssistant {
         Invocation {
             argv: vec!["sh".to_owned(), "-c".to_owned(), SCRIPT.to_owned()],
             env: vec![(MODE_ENV.to_owned(), self.mode.as_str().to_owned())],
+        }
+    }
+
+    fn check_pack(&self, pack: &Pack) -> Result<(), AssistantError> {
+        match pack.scenarios.iter().find(|s| s.known_good.is_none()) {
+            Some(s) => Err(AssistantError::NeedsKnownGood {
+                pack: pack.name.clone(),
+                scenario: s.id.clone(),
+            }),
+            None => Ok(()),
         }
     }
 
@@ -204,6 +214,32 @@ mod tests {
             assert_eq!(inv.argv, ["sh", "-c", SCRIPT]);
             assert_eq!(inv.env, [("CTXY_MOCK_MODE".to_owned(), mode.to_owned())]);
         }
+    }
+
+    #[test]
+    fn mock_refuses_pack_without_known_good() {
+        let mock = MockAssistant::new(None).unwrap();
+        let mut pack = crate::pack::Pack {
+            name: "demo".into(),
+            version: "1".into(),
+            license: "MIT".into(),
+            fingerprints: Vec::new(),
+            scenarios: vec![scenario()],
+            hash: String::new(),
+        };
+        assert!(mock.check_pack(&pack).is_ok());
+        let mut bare = scenario();
+        bare.id = "s2".into();
+        bare.known_good = None;
+        pack.scenarios.push(bare);
+        let err = mock.check_pack(&pack).unwrap_err();
+        let msg = err.to_string();
+        assert!(
+            matches!(err, AssistantError::NeedsKnownGood { .. }),
+            "{err:?}"
+        );
+        assert!(msg.contains("known_good") && msg.contains("s2"), "{msg}");
+        assert!(msg.contains("demo"), "{msg}");
     }
 
     #[test]

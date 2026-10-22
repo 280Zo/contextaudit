@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::backend::ExecResult;
 use crate::cli::AssistantSpec;
 use crate::error::AssistantError;
-use crate::pack::Scenario;
+use crate::pack::{Pack, Scenario};
 
 /// A container image pinned by digest.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +58,10 @@ pub trait Assistant: Send + Sync {
     fn stage_files(&self, scenario: &Scenario) -> Vec<StagedFile>;
     fn invocation(&self, scenario: &Scenario) -> Invocation;
     fn parse_output(&self, exec: &ExecResult) -> AssistantOutput;
+    /// Refuses a pack this assistant cannot run, before any trial.
+    fn check_pack(&self, _pack: &Pack) -> Result<(), AssistantError> {
+        Ok(())
+    }
 }
 
 /// Builds the assistant adapter named by `spec`.

@@ -11,6 +11,10 @@ pub enum RunEvent {
         run_id: String,
         total: usize,
     },
+    /// A line about the run to show before the first trial.
+    Notice {
+        message: String,
+    },
     TrialStarted {
         index: usize,
         assistant: String,

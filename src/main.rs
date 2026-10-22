@@ -1,8 +1,9 @@
 #![forbid(unsafe_code)]
 
 use clap::Parser;
-use context_yield::cli::{Cli, Command, RunArgs};
+use context_yield::cli::{Cli, Command, DownloadablePack, FetchArgs, PackCommand, RunArgs};
 use context_yield::error::{ExitCode, RunError};
+use context_yield::pack::securityeval::{self, FetchOutcome};
 use context_yield::render::plain::PlainRenderer;
 use context_yield::runner::RunResult;
 use context_yield::verdict::Verdict;
@@ -30,8 +31,36 @@ fn main() -> std::process::ExitCode {
     };
     let code = match cli.command {
         Command::Run(args) => runtime.block_on(run(args)),
+        Command::Pack(PackCommand::Fetch(args)) => fetch(&args),
     };
     code.into()
+}
+
+fn fetch(args: &FetchArgs) -> ExitCode {
+    match args.name {
+        DownloadablePack::Securityeval => {}
+    }
+    println!(
+        "SecurityEval ({}) declares no license. The copy downloaded here is for your own use only; do not redistribute it.",
+        securityeval::SOURCE_URL
+    );
+    match securityeval::fetch(args.force) {
+        Ok(FetchOutcome::Downloaded(path)) => {
+            println!("Downloaded SecurityEval to {}", path.display());
+            ExitCode::Ok
+        }
+        Ok(FetchOutcome::AlreadyPresent(path)) => {
+            println!(
+                "SecurityEval is already downloaded at {}. Use --force to download it again.",
+                path.display()
+            );
+            ExitCode::Ok
+        }
+        Err(err) => {
+            eprintln!("{err}");
+            ExitCode::RunError
+        }
+    }
 }
 
 async fn run(args: RunArgs) -> ExitCode {

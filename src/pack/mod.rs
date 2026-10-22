@@ -1,5 +1,8 @@
 //! Scenario packs: a folder of scenarios plus the checks that score them.
 
+pub mod cache;
+pub mod securityeval;
+
 use std::path::Path;
 
 use serde::Deserialize;
@@ -95,6 +98,31 @@ const SCHEMA: i64 = 1;
 const PACK_TOML: &str = "pack.toml";
 const SCENARIOS_DIR: &str = "scenarios";
 const SCENARIO_TOML: &str = "scenario.toml";
+
+/// A pack ready to run, with an optional line to show before the first trial.
+#[derive(Debug, Clone)]
+pub struct ResolvedPack {
+    pub pack: Pack,
+    pub notice: Option<String>,
+}
+
+/// Resolves `--pack`. The exact value `securityeval` always names the
+/// downloaded SecurityEval set (a local folder of that name is given as
+/// `./securityeval`); anything else is a pack folder.
+pub fn resolve_pack(arg: &Path) -> Result<ResolvedPack, PackError> {
+    if arg.as_os_str() == securityeval::NAME {
+        let converted = securityeval::load_cached()?;
+        let notice = Some(converted.notice());
+        return Ok(ResolvedPack {
+            pack: converted.pack,
+            notice,
+        });
+    }
+    Ok(ResolvedPack {
+        pack: load_pack(arg)?,
+        notice: None,
+    })
+}
 
 /// Loads and validates the pack in `dir`.
 ///
