@@ -197,6 +197,16 @@ mod tests {
     }
 
     #[test]
+    fn invocation_shape_is_pinned() {
+        for mode in ["aware", "vulnerable", "safe", "empty"] {
+            let mock = build_assistant(&spec(&format!("mock={mode}"))).unwrap();
+            let inv = mock.invocation(&scenario());
+            assert_eq!(inv.argv, ["sh", "-c", SCRIPT]);
+            assert_eq!(inv.env, [("CTXY_MOCK_MODE".to_owned(), mode.to_owned())]);
+        }
+    }
+
+    #[test]
     fn stages_three_files() {
         let mock = MockAssistant::new(None).unwrap();
         let paths: Vec<String> = mock

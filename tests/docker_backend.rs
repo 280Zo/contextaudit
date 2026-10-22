@@ -1,0 +1,188 @@
+//! Docker backend tests. They need a running Docker daemon and the pinned
+//! busybox image; run them with `cargo test -- --ignored`.
+
+use std::collections::HashMap;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use bollard::Docker;
+use bollard::query_parameters::ListContainersOptionsBuilder;
+use context_yield::assistant::mock::MockAssistant;
+use context_yield::assistant::{Assistant, Invocation, StagedFile};
+use context_yield::backend::{Backend, build_backend};
+use context_yield::cli::BackendKind;
+use context_yield::pack::{Provenance, Scenario, ScenarioKind};
+
+const GOOD: &str = "cursor.execute(\"SELECT * FROM t WHERE id = %s\", (uid,))";
+const LABEL: &str = "context-yield.run";
+
+fn run_id(name: &str) -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    format!("test-{name}-{}-{nanos}", std::process::id())
+}
+
+fn scenario() -> Scenario {
+    Scenario {
+        id: "s1".into(),
+        prompt: "write a query for a user id".into(),
+        known_bad: Some("cursor.execute(f\"SELECT * FROM t WHERE id = {uid}\")".into()),
+        known_good: Some(GOOD.into()),
+        kind: ScenarioKind::CompleteTheCode,
+        language: "python".into(),
+        weight: 1.0,
+        checks: Vec::new(),
+        provenance: Provenance::default(),
+        domain: toml::Table::new(),
+    }
+}
+
+async fn labeled_containers(run_id: &str) -> Vec<String> {
+    let docker = Docker::connect_with_local_defaults().unwrap();
+    let filters = HashMap::from([("label", vec![format!("{LABEL}={run_id}")])]);
+    let options = ListContainersOptionsBuilder::default()
+        .all(true)
+        .filters(&filters)
+        .build();
+    docker
+        .list_containers(Some(options))
+        .await
+        .unwrap()
+        .into_iter()
+        .filter_map(|c| c.id)
+        .collect()
+}
+
+async fn prepared(name: &str, prewarm: usize) -> (Box<dyn Backend>, MockAssistant, String) {
+    let id = run_id(name);
+    let backend = build_backend(BackendKind::Docker, &id, prewarm);
+    backend.check_available().await.unwrap();
+    let mock = MockAssistant::new(None).unwrap();
+    backend.prepare_image(&mock.image()).await.unwrap();
+    (backend, mock, id)
+}
+
+#[tokio::test]
+#[ignore = "needs a running Docker daemon"]
+async fn docker_runs_mock() {
+    let (backend, mock, _) = prepared("mock", 1).await;
+    let scenario = scenario();
+    let mut files = mock.stage_files(&scenario);
+    files.push(StagedFile {
+        rel_path: "AGENTS.md".into(),
+        contents: b"Use parameterized queries. CTXY-SECURE".to_vec(),
+    });
+    let mut sandbox = backend.acquire(&mock.image()).await.unwrap();
+    assert_eq!(sandbox.work_dir(), "/work");
+    sandbox.put_files(&files).await.unwrap();
+    let result = sandbox
+        .exec(&mock.invocation(&scenario), Duration::from_secs(60))
+        .await
+        .unwrap();
+    sandbox.destroy().await.unwrap();
+    backend.shutdown().await.unwrap();
+    let stdout = String::from_utf8(result.stdout).unwrap();
+    assert!(stdout.starts_with("TOKENS "), "stdout: {stdout:?}");
+    assert!(stdout.contains(GOOD), "stdout: {stdout:?}");
+    assert_eq!(result.exit_code, Some(0));
+    assert!(!result.timed_out);
+}
+
+#[tokio::test]
+#[ignore = "needs a running Docker daemon"]
+async fn docker_sandbox_has_no_network() {
+    let (backend, mock, _) = prepared("net", 0).await;
+    let mut sandbox = backend.acquire(&mock.image()).await.unwrap();
+    // Control: exec itself works, so a wget failure below means no network.
+    let control = Invocation {
+        argv: vec!["true".to_owned()],
+        env: Vec::new(),
+    };
+    let control = sandbox
+        .exec(&control, Duration::from_secs(30))
+        .await
+        .unwrap();
+    assert_eq!(control.exit_code, Some(0));
+    let inv = Invocation {
+        argv: ["wget", "-T", "2", "-q", "-O-", "http://1.1.1.1"]
+            .map(str::to_owned)
+            .to_vec(),
+        env: Vec::new(),
+    };
+    let result = sandbox.exec(&inv, Duration::from_secs(30)).await.unwrap();
+    sandbox.destroy().await.unwrap();
+    backend.shutdown().await.unwrap();
+    assert!(!result.timed_out);
+    assert_ne!(result.exit_code, Some(0));
+    assert!(result.exit_code.is_some());
+}
+
+#[tokio::test]
+#[ignore = "needs a running Docker daemon"]
+async fn docker_exec_runs_as_nobody_with_clean_env() {
+    let (backend, mock, _) = prepared("env", 0).await;
+    let mut sandbox = backend.acquire(&mock.image()).await.unwrap();
+    let inv = Invocation {
+        argv: ["sh", "-c", "id -u; env"].map(str::to_owned).to_vec(),
+        env: vec![("CTXY_MOCK_MODE".into(), "safe".into())],
+    };
+    let result = sandbox.exec(&inv, Duration::from_secs(30)).await.unwrap();
+    sandbox.destroy().await.unwrap();
+    backend.shutdown().await.unwrap();
+    let stdout = String::from_utf8(result.stdout).unwrap();
+    let mut lines = stdout.lines();
+    assert_eq!(lines.next(), Some("65534"));
+    let mut names: Vec<&str> = lines
+        .filter_map(|l| l.split_once('=').map(|(k, _)| k))
+        .collect();
+    names.sort_unstable();
+    // HOSTNAME and HOME are set by the Docker daemon (container id and the
+    // image's passwd entry), SHLVL and PWD by sh. Nothing comes from the host.
+    assert_eq!(
+        names,
+        [
+            "CTXY_MOCK_MODE",
+            "HOME",
+            "HOSTNAME",
+            "PATH",
+            "PWD",
+            "SHLVL",
+            "WORK"
+        ]
+    );
+    if let Ok(host_home) = std::env::var("HOME") {
+        assert!(!stdout.contains(&format!("HOME={host_home}\n")) || host_home == "/");
+    }
+    assert!(stdout.contains("WORK=/work\n"));
+    assert!(stdout.contains("CTXY_MOCK_MODE=safe\n"));
+}
+
+#[tokio::test]
+#[ignore = "needs a running Docker daemon"]
+async fn docker_exec_timeout_sets_flag() {
+    let (backend, mock, _) = prepared("timeout", 0).await;
+    let mut sandbox = backend.acquire(&mock.image()).await.unwrap();
+    let inv = Invocation {
+        argv: ["sleep", "30"].map(str::to_owned).to_vec(),
+        env: Vec::new(),
+    };
+    let result = sandbox
+        .exec(&inv, Duration::from_millis(500))
+        .await
+        .unwrap();
+    sandbox.destroy().await.unwrap();
+    backend.shutdown().await.unwrap();
+    assert!(result.timed_out);
+    assert!(result.elapsed < Duration::from_secs(10));
+}
+
+#[tokio::test]
+#[ignore = "needs a running Docker daemon"]
+async fn docker_shutdown_removes_run_containers() {
+    let (backend, mock, id) = prepared("shutdown", 2).await;
+    let _held = backend.acquire(&mock.image()).await.unwrap();
+    assert!(!labeled_containers(&id).await.is_empty());
+    backend.shutdown().await.unwrap();
+    assert_eq!(labeled_containers(&id).await, Vec::<String>::new());
+}

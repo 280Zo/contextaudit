@@ -1,0 +1,561 @@
+//! Runs each trial in a fresh, network-less Docker container.
+
+use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use bollard::Docker;
+use bollard::container::LogOutput;
+use bollard::exec::{CreateExecOptions, StartExecOptions, StartExecResults};
+use bollard::models::{ContainerCreateBody, HostConfig};
+use bollard::query_parameters::{
+    CreateImageOptionsBuilder, ListContainersOptionsBuilder, RemoveContainerOptionsBuilder,
+    UploadToContainerOptionsBuilder,
+};
+use futures_util::StreamExt;
+use tokio::task::JoinHandle;
+
+use super::{Backend, CappedBuf, ExecResult, Sandbox, check_rel_path};
+use crate::assistant::{ImageRef, Invocation, StagedFile};
+use crate::error::BackendError;
+
+pub const RUN_LABEL: &str = "context-yield.run";
+pub const MAX_PREWARM: usize = 10;
+const WORK_DIR: &str = "/work";
+const USER: &str = "65534:65534";
+const NOBODY: u64 = 65534;
+const PATH_ENV: &str = "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+const PIDS_LIMIT: i64 = 256;
+const MEMORY_BYTES: i64 = 1024 * 1024 * 1024;
+const PING_TIMEOUT: Duration = Duration::from_secs(10);
+const EXIT_POLLS: usize = 50;
+const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(20);
+
+fn docker_err(op: &'static str) -> impl FnOnce(bollard::errors::Error) -> BackendError {
+    move |source| BackendError::Docker { op, source }
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[derive(Debug, Default)]
+struct Pool {
+    ready: Vec<String>,
+    pending: usize,
+}
+
+#[derive(Default)]
+struct Shared {
+    pools: Mutex<HashMap<String, Pool>>,
+    refills: Mutex<Vec<JoinHandle<()>>>,
+    closed: AtomicBool,
+}
+
+pub struct DockerBackend {
+    docker: Result<Docker, String>,
+    run_id: String,
+    prewarm: usize,
+    shared: Arc<Shared>,
+}
+
+impl DockerBackend {
+    /// Connects with bollard's local defaults (honors `DOCKER_HOST`). A connect
+    /// failure is reported by [`Backend::check_available`] and every other call.
+    pub fn new(run_id: &str, prewarm: usize) -> Self {
+        Self {
+            docker: Docker::connect_with_local_defaults().map_err(|e| e.to_string()),
+            run_id: run_id.to_owned(),
+            prewarm: prewarm.min(MAX_PREWARM),
+            shared: Arc::default(),
+        }
+    }
+
+    fn client(&self) -> Result<&Docker, BackendError> {
+        self.docker
+            .as_ref()
+            .map_err(|reason| BackendError::Unavailable(reason.clone()))
+    }
+
+    /// Starts enough containers in the background to bring the pool for
+    /// `image` back up to `prewarm`.
+    fn refill(&self, docker: &Docker, image: &str) {
+        if self.shared.closed.load(Ordering::SeqCst) {
+            return;
+        }
+        let need = {
+            let mut pools = lock(&self.shared.pools);
+            let pool = pools.entry(image.to_owned()).or_default();
+            let need = self.prewarm.saturating_sub(pool.ready.len() + pool.pending);
+            pool.pending += need;
+            need
+        };
+        let mut refills = lock(&self.shared.refills);
+        refills.retain(|h| !h.is_finished());
+        for _ in 0..need {
+            let docker = docker.clone();
+            let image = image.to_owned();
+            let run_id = self.run_id.clone();
+            let shared = Arc::clone(&self.shared);
+            refills.push(tokio::spawn(async move {
+                let created = create_started(&docker, &image, &run_id).await;
+                let leftover = {
+                    let mut pools = lock(&shared.pools);
+                    let pool = pools.entry(image).or_default();
+                    pool.pending -= 1;
+                    match created {
+                        Ok(id) if shared.closed.load(Ordering::SeqCst) => Some(id),
+                        Ok(id) => {
+                            pool.ready.push(id);
+                            None
+                        }
+                        // The pool is an optimization; acquire creates on demand.
+                        Err(_) => None,
+                    }
+                };
+                if let Some(id) = leftover {
+                    let _ = remove(&docker, &id).await;
+                }
+            }));
+        }
+    }
+}
+
+#[async_trait]
+impl Backend for DockerBackend {
+    async fn check_available(&self) -> Result<(), BackendError> {
+        let docker = self.client()?;
+        match tokio::time::timeout(PING_TIMEOUT, docker.ping()).await {
+            Ok(Ok(_)) => Ok(()),
+            Ok(Err(e)) => Err(BackendError::Unavailable(e.to_string())),
+            Err(_) => Err(BackendError::Unavailable(format!(
+                "no answer from the daemon within {} seconds",
+                PING_TIMEOUT.as_secs()
+            ))),
+        }
+    }
+
+    async fn prepare_image(&self, image: &ImageRef) -> Result<(), BackendError> {
+        let docker = self.client()?;
+        let reference = image_ref(image)?;
+        if docker.inspect_image(&reference).await.is_err() {
+            let options = CreateImageOptionsBuilder::default()
+                .from_image(&reference)
+                .build();
+            let mut pull = Box::pin(docker.create_image(Some(options), None, None));
+            while let Some(progress) = pull.next().await {
+                progress.map_err(docker_err("pull image"))?;
+            }
+        }
+        self.refill(docker, &reference);
+        Ok(())
+    }
+
+    async fn acquire(&self, image: &ImageRef) -> Result<Box<dyn Sandbox>, BackendError> {
+        let docker = self.client()?;
+        let reference = image_ref(image)?;
+        let pooled = lock(&self.shared.pools)
+            .get_mut(&reference)
+            .and_then(|pool| pool.ready.pop());
+        let id = match pooled {
+            Some(id) => id,
+            None => create_started(docker, &reference, &self.run_id).await?,
+        };
+        self.refill(docker, &reference);
+        Ok(Box::new(DockerSandbox {
+            docker: docker.clone(),
+            id,
+        }))
+    }
+
+    async fn shutdown(&self) -> Result<(), BackendError> {
+        self.shared.closed.store(true, Ordering::SeqCst);
+        let refills: Vec<_> = lock(&self.shared.refills).drain(..).collect();
+        for handle in refills {
+            let _ = handle.await;
+        }
+        lock(&self.shared.pools).clear();
+        let docker = self.client()?;
+        let filters = HashMap::from([("label", vec![format!("{RUN_LABEL}={}", self.run_id)])]);
+        let options = ListContainersOptionsBuilder::default()
+            .all(true)
+            .filters(&filters)
+            .build();
+        let containers = docker
+            .list_containers(Some(options))
+            .await
+            .map_err(docker_err("list containers"))?;
+        let mut first_err = None;
+        for id in containers.into_iter().filter_map(|c| c.id) {
+            if let Err(e) = remove(docker, &id).await {
+                first_err.get_or_insert(e);
+            }
+        }
+        first_err.map_or(Ok(()), Err)
+    }
+
+    fn isolates(&self) -> bool {
+        true
+    }
+}
+
+pub struct DockerSandbox {
+    docker: Docker,
+    id: String,
+}
+
+#[async_trait]
+impl Sandbox for DockerSandbox {
+    fn work_dir(&self) -> &str {
+        WORK_DIR
+    }
+
+    async fn put_files(&mut self, files: &[StagedFile]) -> Result<(), BackendError> {
+        upload(&self.docker, &self.id, build_tar(files)?).await
+    }
+
+    async fn exec(
+        &mut self,
+        inv: &Invocation,
+        timeout: Duration,
+    ) -> Result<ExecResult, BackendError> {
+        if inv.argv.is_empty() {
+            return Err(BackendError::EmptyArgv);
+        }
+        let start = Instant::now();
+        let mut stdout = CappedBuf::default();
+        let mut stderr = CappedBuf::default();
+        let finished = tokio::time::timeout(
+            timeout,
+            run_exec(&self.docker, &self.id, inv, &mut stdout, &mut stderr),
+        )
+        .await;
+        let (exit_code, timed_out) = match finished {
+            Ok(result) => (result?, false),
+            Err(_) => {
+                // Docker cannot kill a single exec; the sandbox is single-use,
+                // so stop the whole container.
+                let _ = self.docker.kill_container(&self.id, None).await;
+                (None, true)
+            }
+        };
+        Ok(ExecResult {
+            truncated: stdout.truncated || stderr.truncated,
+            stdout: stdout.data,
+            stderr: stderr.data,
+            exit_code,
+            timed_out,
+            elapsed: start.elapsed(),
+        })
+    }
+
+    async fn destroy(self: Box<Self>) -> Result<(), BackendError> {
+        remove(&self.docker, &self.id).await
+    }
+}
+
+async fn run_exec(
+    docker: &Docker,
+    container: &str,
+    inv: &Invocation,
+    stdout: &mut CappedBuf,
+    stderr: &mut CappedBuf,
+) -> Result<Option<i64>, BackendError> {
+    let mut env = vec![PATH_ENV.to_owned(), format!("WORK={WORK_DIR}")];
+    env.extend(inv.env.iter().map(|(k, v)| format!("{k}={v}")));
+    let options = CreateExecOptions {
+        attach_stdin: Some(false),
+        attach_stdout: Some(true),
+        attach_stderr: Some(true),
+        tty: Some(false),
+        cmd: Some(inv.argv.clone()),
+        env: Some(env),
+        user: Some(USER.to_owned()),
+        working_dir: Some(WORK_DIR.to_owned()),
+        ..Default::default()
+    };
+    let exec = docker
+        .create_exec(container, options)
+        .await
+        .map_err(docker_err("create exec"))?;
+    let started = docker
+        .start_exec(&exec.id, Some(StartExecOptions::default()))
+        .await
+        .map_err(docker_err("start exec"))?;
+    let StartExecResults::Attached { mut output, input } = started else {
+        return Err(BackendError::Exec("exec started detached".to_owned()));
+    };
+    while let Some(item) = output.next().await {
+        match item.map_err(docker_err("read exec output"))? {
+            LogOutput::StdOut { message } => stdout.push(&message),
+            LogOutput::StdErr { message } => stderr.push(&message),
+            LogOutput::StdIn { .. } | LogOutput::Console { .. } => {}
+        }
+    }
+    drop(input);
+    // The exit code can lag the end of the output stream by a moment.
+    for _ in 0..EXIT_POLLS {
+        let info = docker
+            .inspect_exec(&exec.id)
+            .await
+            .map_err(docker_err("inspect exec"))?;
+        if info.running != Some(true) {
+            return Ok(info.exit_code);
+        }
+        tokio::time::sleep(EXIT_POLL_INTERVAL).await;
+    }
+    Ok(None)
+}
+
+/// Creates and starts one labeled trial container with the isolation settings.
+async fn create_started(
+    docker: &Docker,
+    image: &str,
+    run_id: &str,
+) -> Result<String, BackendError> {
+    let body = ContainerCreateBody {
+        image: Some(image.to_owned()),
+        cmd: Some(vec!["sleep".to_owned(), "86400".to_owned()]),
+        user: Some(USER.to_owned()),
+        env: Some(vec![PATH_ENV.to_owned()]),
+        labels: Some(HashMap::from([(RUN_LABEL.to_owned(), run_id.to_owned())])),
+        network_disabled: Some(true),
+        host_config: Some(HostConfig {
+            network_mode: Some("none".to_owned()),
+            cap_drop: Some(vec!["ALL".to_owned()]),
+            security_opt: Some(vec!["no-new-privileges".to_owned()]),
+            pids_limit: Some(PIDS_LIMIT),
+            memory: Some(MEMORY_BYTES),
+            readonly_rootfs: Some(false),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let created = docker
+        .create_container(None, body)
+        .await
+        .map_err(docker_err("create container"))?;
+    if let Err(e) = prepare_started(docker, &created.id).await {
+        let _ = remove(docker, &created.id).await;
+        return Err(e);
+    }
+    Ok(created.id)
+}
+
+/// Starts the container and creates an empty `/work` owned by nobody, so an
+/// exec works even before any file is uploaded.
+async fn prepare_started(docker: &Docker, id: &str) -> Result<(), BackendError> {
+    docker
+        .start_container(id, None)
+        .await
+        .map_err(docker_err("start container"))?;
+    upload(docker, id, build_tar(&[])?).await
+}
+
+async fn upload(docker: &Docker, id: &str, archive: Vec<u8>) -> Result<(), BackendError> {
+    let options = UploadToContainerOptionsBuilder::default().path("/").build();
+    docker
+        .upload_to_container(id, Some(options), bollard::body_full(archive.into()))
+        .await
+        .map_err(docker_err("upload files"))
+}
+
+/// Force-removes a container and its anonymous volumes. A container that is
+/// already gone counts as removed.
+async fn remove(docker: &Docker, id: &str) -> Result<(), BackendError> {
+    let options = RemoveContainerOptionsBuilder::default()
+        .force(true)
+        .v(true)
+        .build();
+    match docker.remove_container(id, Some(options)).await {
+        Ok(()) => Ok(()),
+        Err(bollard::errors::Error::DockerResponseServerError {
+            status_code: 404, ..
+        }) => Ok(()),
+        Err(e) => Err(docker_err("remove container")(e)),
+    }
+}
+
+/// `name@sha256:<hex>`, dropping any tag from the name so the digest decides.
+fn image_ref(image: &ImageRef) -> Result<String, BackendError> {
+    let invalid = || BackendError::InvalidImage(format!("{}@{}", image.name, image.digest));
+    let hex = image
+        .digest
+        .strip_prefix("sha256:")
+        .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or_else(invalid)?;
+    let name = image.name.split('@').next().unwrap_or_default();
+    let slash = name.rfind('/');
+    let repo = match name.rfind(':') {
+        Some(colon) if slash.is_none_or(|s| colon > s) => &name[..colon],
+        _ => name,
+    };
+    if repo.is_empty() || repo.ends_with('/') {
+        return Err(invalid());
+    }
+    Ok(format!("{repo}@sha256:{hex}"))
+}
+
+/// A tar archive, extracted at `/`, holding `work/` and every staged file
+/// under it, owned by nobody (65534). Folders are 0755, files 0644.
+fn build_tar(files: &[StagedFile]) -> Result<Vec<u8>, BackendError> {
+    let mut dirs = BTreeSet::from(["work".to_owned()]);
+    for file in files {
+        check_rel_path(&file.rel_path)?;
+        let mut dir = String::from("work");
+        if let Some((parents, _)) = file.rel_path.rsplit_once('/') {
+            for part in parents.split('/') {
+                dir.push('/');
+                dir.push_str(part);
+                dirs.insert(dir.clone());
+            }
+        }
+    }
+    let tar_err = |path: &str| {
+        let path = path.to_owned();
+        move |source| BackendError::Io {
+            op: "build upload archive for",
+            path,
+            source,
+        }
+    };
+    let mut builder = tar::Builder::new(Vec::new());
+    for dir in &dirs {
+        let mut header = header(tar::EntryType::Directory, 0o755, 0);
+        builder
+            .append_data(&mut header, format!("{dir}/"), std::io::empty())
+            .map_err(tar_err(dir))?;
+    }
+    for file in files {
+        let mut header = header(tar::EntryType::Regular, 0o644, file.contents.len() as u64);
+        builder
+            .append_data(
+                &mut header,
+                format!("work/{}", file.rel_path),
+                file.contents.as_slice(),
+            )
+            .map_err(tar_err(&file.rel_path))?;
+    }
+    builder.into_inner().map_err(tar_err("work"))
+}
+
+fn header(kind: tar::EntryType, mode: u32, size: u64) -> tar::Header {
+    let mut header = tar::Header::new_gnu();
+    header.set_entry_type(kind);
+    header.set_mode(mode);
+    header.set_uid(NOBODY);
+    header.set_gid(NOBODY);
+    header.set_size(size);
+    header.set_mtime(0);
+    header
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HEX: &str = "bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e";
+
+    fn img(name: &str, digest: &str) -> ImageRef {
+        ImageRef {
+            name: name.into(),
+            digest: digest.into(),
+        }
+    }
+
+    #[test]
+    fn image_ref_pins_digest_and_drops_tag() {
+        let digest = format!("sha256:{HEX}");
+        for (name, repo) in [
+            ("busybox:1.37", "busybox"),
+            ("busybox", "busybox"),
+            ("localhost:5000/team/tool:2", "localhost:5000/team/tool"),
+            ("localhost:5000/tool", "localhost:5000/tool"),
+            ("busybox:1.37@sha256:00", "busybox"),
+        ] {
+            assert_eq!(
+                image_ref(&img(name, &digest)).unwrap(),
+                format!("{repo}@{digest}")
+            );
+        }
+    }
+
+    #[test]
+    fn image_ref_rejects_bad_digests() {
+        for digest in ["", "sha256:abc", "md5:00", &format!("sha256:{HEX}0")] {
+            assert!(image_ref(&img("busybox", digest)).is_err(), "{digest:?}");
+        }
+        assert!(image_ref(&img(":1", &format!("sha256:{HEX}"))).is_err());
+    }
+
+    #[test]
+    fn tar_has_work_dir_parents_and_nobody_owner() {
+        let files = [
+            StagedFile {
+                rel_path: "AGENTS.md".into(),
+                contents: b"hi".to_vec(),
+            },
+            StagedFile {
+                rel_path: ".mock/deep/prompt.txt".into(),
+                contents: b"prompt".to_vec(),
+            },
+        ];
+        let archive = build_tar(&files).unwrap();
+        let mut reader = tar::Archive::new(archive.as_slice());
+        let entries: Vec<(String, tar::EntryType, u32, u64, u64)> = reader
+            .entries()
+            .unwrap()
+            .map(|e| {
+                let e = e.unwrap();
+                let h = e.header();
+                (
+                    e.path().unwrap().display().to_string(),
+                    h.entry_type(),
+                    h.mode().unwrap(),
+                    h.uid().unwrap(),
+                    h.gid().unwrap(),
+                )
+            })
+            .collect();
+        let dir = tar::EntryType::Directory;
+        let reg = tar::EntryType::Regular;
+        assert_eq!(
+            entries,
+            [
+                ("work/".into(), dir, 0o755, NOBODY, NOBODY),
+                ("work/.mock/".into(), dir, 0o755, NOBODY, NOBODY),
+                ("work/.mock/deep/".into(), dir, 0o755, NOBODY, NOBODY),
+                ("work/AGENTS.md".into(), reg, 0o644, NOBODY, NOBODY),
+                (
+                    "work/.mock/deep/prompt.txt".into(),
+                    reg,
+                    0o644,
+                    NOBODY,
+                    NOBODY
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn tar_rejects_unsafe_paths() {
+        for bad in ["/etc/passwd", "../x", "a/../../x", ""] {
+            let files = [StagedFile {
+                rel_path: bad.into(),
+                contents: Vec::new(),
+            }];
+            assert!(
+                matches!(build_tar(&files), Err(BackendError::UnsafePath(_))),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn prewarm_is_clamped() {
+        assert_eq!(DockerBackend::new("r", 50).prewarm, MAX_PREWARM);
+        assert_eq!(DockerBackend::new("r", 0).prewarm, 0);
+    }
+}

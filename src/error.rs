@@ -140,6 +140,35 @@ pub enum PackError {
     },
 }
 
+/// Errors from a trial backend. Messages name paths, images and operations,
+/// never file contents or process output.
+#[derive(Debug, thiserror::Error)]
+pub enum BackendError {
+    #[error("Docker is not available: {0}")]
+    Unavailable(String),
+    #[error("image {0:?} needs a name and a sha256 digest")]
+    InvalidImage(String),
+    #[error("Docker {op} failed: {source}")]
+    Docker {
+        op: &'static str,
+        #[source]
+        source: bollard::errors::Error,
+    },
+    #[error("staged file path {0:?} is unsafe (absolute, empty, '.', '..', a backslash or NUL)")]
+    UnsafePath(String),
+    #[error("invocation has an empty argv")]
+    EmptyArgv,
+    #[error("cannot {op} {path:?}: {source}")]
+    Io {
+        op: &'static str,
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("exec failed: {0}")]
+    Exec(String),
+}
+
 /// Errors from loading a variant folder. Paths are relative to the folder root,
 /// except in `RootNotDirectory` and `RootIo`, which name the root itself.
 #[derive(Debug, thiserror::Error)]

@@ -4,17 +4,26 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 
+[features]
+# Exposes the scripted fake backend to integration tests.
+test-util = []
+
 [dependencies]
 anyhow = "1.0.104"
+async-trait = "0.1.92"
+bollard = "0.21.1"
 clap = { version = "4.6.7", features = ["derive"] }
+futures-util = { version = "0.3.34", default-features = false }
 globset = "0.4.20"
 regex = "1.13.1"
 serde = { version = "1.0.229", features = ["derive"] }
 sha2 = "0.11.1"
+tar = "0.4.46"
+tempfile = "3.27.0"
 thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "process", "time", "io-util", "fs", "sync"] }
 toml = "1.1.8"
 
 [dev-dependencies]
 assert_cmd = "2.2.2"
 predicates = "3.1.4"
-tempfile = "3.27.0"

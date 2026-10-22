@@ -1,4 +1,18 @@
+pub mod docker;
+#[cfg(any(test, feature = "test-util"))]
+pub mod fake;
+pub mod local;
+
 use std::time::Duration;
+
+use async_trait::async_trait;
+
+use crate::assistant::{ImageRef, Invocation, StagedFile};
+use crate::cli::BackendKind;
+use crate::error::BackendError;
+
+/// Most bytes kept from each of stdout and stderr; the rest is read and dropped.
+pub const MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 
 /// The captured result of running an assistant invocation.
 #[derive(Debug, Clone)]
@@ -9,4 +23,109 @@ pub struct ExecResult {
     pub timed_out: bool,
     pub truncated: bool,
     pub elapsed: Duration,
+}
+
+/// Where trials run. One backend serves a whole run.
+#[async_trait]
+pub trait Backend: Send + Sync {
+    async fn check_available(&self) -> Result<(), BackendError>;
+    async fn prepare_image(&self, image: &ImageRef) -> Result<(), BackendError>;
+    async fn acquire(&self, image: &ImageRef) -> Result<Box<dyn Sandbox>, BackendError>;
+    /// Removes everything this run created, including idle pooled sandboxes.
+    async fn shutdown(&self) -> Result<(), BackendError>;
+    /// Whether sandboxes are isolated from the host (network, files, environment).
+    fn isolates(&self) -> bool;
+}
+
+/// A single-use place to run one trial.
+#[async_trait]
+pub trait Sandbox: Send {
+    fn work_dir(&self) -> &str;
+    async fn put_files(&mut self, files: &[StagedFile]) -> Result<(), BackendError>;
+    async fn exec(
+        &mut self,
+        inv: &Invocation,
+        timeout: Duration,
+    ) -> Result<ExecResult, BackendError>;
+    async fn destroy(self: Box<Self>) -> Result<(), BackendError>;
+}
+
+/// Builds the backend for `kind`. `prewarm` is clamped to 0..=10 and only used by Docker.
+pub fn build_backend(kind: BackendKind, run_id: &str, prewarm: usize) -> Box<dyn Backend> {
+    match kind {
+        BackendKind::Docker => Box::new(docker::DockerBackend::new(run_id, prewarm)),
+        BackendKind::Local => Box::new(local::LocalBackend::new()),
+    }
+}
+
+/// Rejects staged paths that are absolute, empty, or contain `.`, `..`, empty
+/// components, backslashes or NUL. Upstream loaders check this too.
+pub(crate) fn check_rel_path(rel: &str) -> Result<(), BackendError> {
+    let ok = !rel.is_empty()
+        && !rel.starts_with('/')
+        && !rel.contains(['\\', '\0'])
+        && rel
+            .split('/')
+            .all(|c| !c.is_empty() && c != "." && c != "..");
+    if ok {
+        Ok(())
+    } else {
+        Err(BackendError::UnsafePath(rel.to_owned()))
+    }
+}
+
+/// An output buffer that keeps at most [`MAX_OUTPUT_BYTES`] and remembers whether it dropped any.
+#[derive(Debug, Default)]
+pub(crate) struct CappedBuf {
+    pub data: Vec<u8>,
+    pub truncated: bool,
+}
+
+impl CappedBuf {
+    pub fn push(&mut self, bytes: &[u8]) {
+        let room = MAX_OUTPUT_BYTES - self.data.len();
+        if bytes.len() > room {
+            self.truncated = true;
+        }
+        self.data.extend_from_slice(&bytes[..bytes.len().min(room)]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rel_path_rules() {
+        for good in ["AGENTS.md", ".mock/prompt.txt", "a/b/c.md", ".github/x"] {
+            assert!(check_rel_path(good).is_ok(), "{good:?}");
+        }
+        for bad in [
+            "", "/a", "../a", "a/..", "a//b", "./a", "a/./b", "a\\b", "a\0b",
+        ] {
+            assert!(check_rel_path(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn capped_buf_drops_excess() {
+        let mut buf = CappedBuf::default();
+        buf.push(&vec![1; MAX_OUTPUT_BYTES - 1]);
+        assert!(!buf.truncated);
+        buf.push(&[2, 3]);
+        assert!(buf.truncated);
+        assert_eq!(buf.data.len(), MAX_OUTPUT_BYTES);
+        assert_eq!(buf.data.last(), Some(&2));
+        buf.push(&[4]);
+        assert_eq!(buf.data.len(), MAX_OUTPUT_BYTES);
+    }
+
+    #[test]
+    fn capped_buf_exact_fit_is_not_truncated() {
+        let mut buf = CappedBuf::default();
+        buf.push(&vec![0; MAX_OUTPUT_BYTES]);
+        assert!(!buf.truncated);
+        buf.push(&[]);
+        assert!(!buf.truncated);
+    }
 }

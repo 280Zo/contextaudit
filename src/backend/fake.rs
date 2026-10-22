@@ -1,0 +1,245 @@
+//! A scripted backend for runner tests. Exec results come back in the order
+//! they were pushed, and every call is recorded.
+
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use async_trait::async_trait;
+
+use super::{Backend, ExecResult, Sandbox};
+use crate::assistant::{ImageRef, Invocation, StagedFile};
+use crate::error::BackendError;
+
+/// One recorded backend call. `sandbox` numbers sandboxes from 0 in acquire order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FakeCall {
+    PrepareImage(ImageRef),
+    Acquire {
+        sandbox: usize,
+        image: ImageRef,
+    },
+    PutFiles {
+        sandbox: usize,
+        files: Vec<StagedFile>,
+    },
+    Exec {
+        sandbox: usize,
+        inv: Invocation,
+        timeout: Duration,
+    },
+    Destroy {
+        sandbox: usize,
+    },
+    Shutdown,
+}
+
+/// A scripted exec outcome: a result, or an error with this message.
+pub type FakeStep = Result<ExecResult, String>;
+
+#[derive(Debug, Default)]
+struct State {
+    script: VecDeque<FakeStep>,
+    calls: Vec<FakeCall>,
+    sandboxes: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct FakeBackend {
+    state: Arc<Mutex<State>>,
+    isolates: bool,
+}
+
+impl Default for FakeBackend {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FakeBackend {
+    /// A fake that reports `isolates() == true`.
+    pub fn new() -> Self {
+        Self {
+            state: Arc::default(),
+            isolates: true,
+        }
+    }
+
+    pub fn with_isolation(mut self, isolates: bool) -> Self {
+        self.isolates = isolates;
+        self
+    }
+
+    pub fn push_result(&self, result: ExecResult) {
+        self.lock().script.push_back(Ok(result));
+    }
+
+    pub fn push_error(&self, message: &str) {
+        self.lock().script.push_back(Err(message.to_owned()));
+    }
+
+    /// A successful result with this stdout, exit code 0 and 1 ms elapsed.
+    pub fn ok_result(stdout: &str) -> ExecResult {
+        ExecResult {
+            stdout: stdout.as_bytes().to_vec(),
+            stderr: Vec::new(),
+            exit_code: Some(0),
+            timed_out: false,
+            truncated: false,
+            elapsed: Duration::from_millis(1),
+        }
+    }
+
+    pub fn calls(&self) -> Vec<FakeCall> {
+        self.lock().calls.clone()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        lock(&self.state)
+    }
+}
+
+fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
+    state
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[async_trait]
+impl Backend for FakeBackend {
+    async fn check_available(&self) -> Result<(), BackendError> {
+        Ok(())
+    }
+
+    async fn prepare_image(&self, image: &ImageRef) -> Result<(), BackendError> {
+        self.lock()
+            .calls
+            .push(FakeCall::PrepareImage(image.clone()));
+        Ok(())
+    }
+
+    async fn acquire(&self, image: &ImageRef) -> Result<Box<dyn Sandbox>, BackendError> {
+        let mut state = self.lock();
+        let id = state.sandboxes;
+        state.sandboxes += 1;
+        state.calls.push(FakeCall::Acquire {
+            sandbox: id,
+            image: image.clone(),
+        });
+        Ok(Box::new(FakeSandbox {
+            id,
+            state: Arc::clone(&self.state),
+        }))
+    }
+
+    async fn shutdown(&self) -> Result<(), BackendError> {
+        self.lock().calls.push(FakeCall::Shutdown);
+        Ok(())
+    }
+
+    fn isolates(&self) -> bool {
+        self.isolates
+    }
+}
+
+pub struct FakeSandbox {
+    id: usize,
+    state: Arc<Mutex<State>>,
+}
+
+#[async_trait]
+impl Sandbox for FakeSandbox {
+    fn work_dir(&self) -> &str {
+        "/work"
+    }
+
+    async fn put_files(&mut self, files: &[StagedFile]) -> Result<(), BackendError> {
+        lock(&self.state).calls.push(FakeCall::PutFiles {
+            sandbox: self.id,
+            files: files.to_vec(),
+        });
+        Ok(())
+    }
+
+    async fn exec(
+        &mut self,
+        inv: &Invocation,
+        timeout: Duration,
+    ) -> Result<ExecResult, BackendError> {
+        let mut state = lock(&self.state);
+        state.calls.push(FakeCall::Exec {
+            sandbox: self.id,
+            inv: inv.clone(),
+            timeout,
+        });
+        match state.script.pop_front() {
+            Some(Ok(result)) => Ok(result),
+            Some(Err(message)) => Err(BackendError::Exec(message)),
+            None => Err(BackendError::Exec(
+                "fake backend has no scripted result left".to_owned(),
+            )),
+        }
+    }
+
+    async fn destroy(self: Box<Self>) -> Result<(), BackendError> {
+        lock(&self.state)
+            .calls
+            .push(FakeCall::Destroy { sandbox: self.id });
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn image() -> ImageRef {
+        ImageRef {
+            name: "busybox:1.37".into(),
+            digest: "sha256:00".into(),
+        }
+    }
+
+    fn inv() -> Invocation {
+        Invocation {
+            argv: vec!["true".into()],
+            env: Vec::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn fake_replays_script_in_order_and_records_calls() {
+        let fake = FakeBackend::new();
+        fake.push_result(FakeBackend::ok_result("one"));
+        fake.push_error("boom");
+        let backend: Box<dyn Backend> = Box::new(fake.clone());
+        let mut sandbox = backend.acquire(&image()).await.unwrap();
+        let file = StagedFile {
+            rel_path: "AGENTS.md".into(),
+            contents: b"x".to_vec(),
+        };
+        sandbox
+            .put_files(std::slice::from_ref(&file))
+            .await
+            .unwrap();
+        let t = Duration::from_secs(1);
+        assert_eq!(sandbox.exec(&inv(), t).await.unwrap().stdout, b"one");
+        assert!(sandbox.exec(&inv(), t).await.is_err());
+        assert!(sandbox.exec(&inv(), t).await.is_err());
+        sandbox.destroy().await.unwrap();
+        backend.shutdown().await.unwrap();
+        let calls = fake.calls();
+        assert_eq!(calls.len(), 7);
+        assert_eq!(
+            calls[1],
+            FakeCall::PutFiles {
+                sandbox: 0,
+                files: vec![file]
+            }
+        );
+        assert_eq!(calls[5], FakeCall::Destroy { sandbox: 0 });
+        assert_eq!(calls[6], FakeCall::Shutdown);
+        assert!(backend.isolates());
+        assert!(!FakeBackend::new().with_isolation(false).isolates());
+    }
+}
