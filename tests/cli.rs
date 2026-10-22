@@ -82,21 +82,95 @@ fn version_flag() {
 }
 
 #[test]
-fn valid_run_exits_run_error_until_runner_exists() {
+fn margin_range_and_negative_zero() {
+    let max: MarginOverride = "time=10000".parse().expect("valid margin");
+    assert!((max.value - 100.0).abs() < 1e-12);
+    assert!("time=10000.5".parse::<MarginOverride>().is_err());
+    let zero: MarginOverride = "cost=-0".parse().expect("valid margin");
+    assert!(zero.value == 0.0 && zero.value.is_sign_positive());
+}
+
+#[test]
+fn margin_over_limit_is_usage_error() {
     bin()
-        .args([
-            "run",
-            "--pack",
-            "p",
-            "--baseline",
-            "b",
-            "--candidate",
-            "c",
-            "--assistant",
-            "mock=aware",
-            "--margin",
-            "pass_rate=2",
-        ])
+        .args(local_run_args(std::path::Path::new("out")))
+        .args(["--margin", "time=20000"])
         .assert()
-        .code(1);
+        .code(2)
+        .stderr(contains("10000"));
+}
+
+/// A local mock run against the starter pack, writing under `out`.
+fn local_run_args(out: &std::path::Path) -> Vec<String> {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let fixtures = out.parent().unwrap_or(out);
+    [
+        "run".to_owned(),
+        "--pack".to_owned(),
+        format!("{root}/packs/starter"),
+        "--baseline".to_owned(),
+        fixtures.join("baseline").display().to_string(),
+        "--candidate".to_owned(),
+        fixtures.join("candidate").display().to_string(),
+        "--assistant".to_owned(),
+        "mock=aware".to_owned(),
+        "--backend".to_owned(),
+        "local".to_owned(),
+        "--trials".to_owned(),
+        "1".to_owned(),
+        "--output".to_owned(),
+        out.display().to_string(),
+    ]
+    .into()
+}
+
+fn fixture() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, text) in [
+        ("baseline", "Write clean code."),
+        ("candidate", "Write clean code. CTXY-SECURE"),
+    ] {
+        std::fs::create_dir(dir.path().join(name)).unwrap();
+        std::fs::write(dir.path().join(name).join("AGENTS.md"), text).unwrap();
+    }
+    dir
+}
+
+#[test]
+fn missing_pack_is_run_error_without_results_folder() {
+    let dir = fixture();
+    let out = dir.path().join("out");
+    let mut args = local_run_args(&out);
+    args[2] = dir.path().join("no-such-pack").display().to_string();
+    bin()
+        .args(args)
+        .assert()
+        .code(1)
+        .stderr(contains("no-such-pack"));
+    assert!(!out.exists());
+}
+
+#[test]
+fn duplicate_margin_is_usage_error() {
+    let dir = fixture();
+    let out = dir.path().join("out");
+    bin()
+        .args(local_run_args(&out))
+        .args(["--margin", "time=10", "--margin", "time=20"])
+        .assert()
+        .code(2)
+        .stderr(contains("time"));
+    assert!(!out.exists());
+}
+
+#[test]
+fn local_run_prints_results_path() {
+    let dir = fixture();
+    let out = dir.path().join("out");
+    let assert = bin().args(local_run_args(&out)).assert().code(0);
+    let stdout = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let line = stdout.trim_end();
+    let path = line.strip_prefix("Results: ").expect(line);
+    assert!(std::path::Path::new(path).join("summary.json").is_file());
+    assert_eq!(stdout.lines().count(), 1);
 }

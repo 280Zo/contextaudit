@@ -12,16 +12,21 @@ test-util = []
 anyhow = "1.0.104"
 async-trait = "0.1.92"
 bollard = "0.21.1"
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 clap = { version = "4.6.7", features = ["derive"] }
 futures-util = { version = "0.3.34", default-features = false }
 globset = "0.4.20"
+rand = "0.10.3"
+rand_chacha = { version = "0.10.0", default-features = false }
 regex = "1.13.1"
 serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
 sha2 = "0.11.1"
 tar = "0.4.46"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "process", "time", "io-util", "fs", "sync"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "process", "time", "io-util", "fs", "sync", "signal"] }
+tokio-util = { version = "0.7.20", default-features = false }
 toml = "1.1.8"
 
 [dev-dependencies]

@@ -26,7 +26,7 @@ pub enum ParseError {
     )]
     UnknownMeasure(String),
     #[error(
-        "invalid margin {0:?}: expected name=value, where value is a non-negative number in percent"
+        "invalid margin {0:?}: expected name=value, where value is a number from 0 to 10000 in percent"
     )]
     Margin(String),
 }
@@ -169,6 +169,54 @@ pub enum BackendError {
     Exec(String),
     #[error("backend is shut down; no new sandboxes can be acquired")]
     ShutDown,
+}
+
+/// Errors that stop a run. Every variant except `Io` and `Json` (and a
+/// `Backend` error from shutdown) happens before the run folder exists.
+#[derive(Debug, thiserror::Error)]
+pub enum RunError {
+    /// Bad combination of command-line values; exits with the usage code.
+    #[error("{0}")]
+    Usage(String),
+    #[error(transparent)]
+    Pack(#[from] PackError),
+    #[error("{which} folder: {source}")]
+    Variant {
+        which: &'static str,
+        #[source]
+        source: VariantError,
+    },
+    #[error(transparent)]
+    Assistant(#[from] AssistantError),
+    #[error(
+        "assistant {0:?} needs an isolated backend; the chosen backend does not isolate trials"
+    )]
+    NeedsIsolation(String),
+    #[error(transparent)]
+    Backend(#[from] BackendError),
+    #[error("cannot {op} {path:?}: {source}")]
+    Io {
+        op: &'static str,
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("cannot write {path:?}: {source}")]
+    Json {
+        path: String,
+        #[source]
+        source: serde_json::Error,
+    },
+}
+
+impl RunError {
+    /// The process exit code for this error.
+    pub fn exit_code(&self) -> ExitCode {
+        match self {
+            Self::Usage(_) => ExitCode::Usage,
+            _ => ExitCode::RunError,
+        }
+    }
 }
 
 /// Errors from loading a variant folder. Paths are relative to the folder root,

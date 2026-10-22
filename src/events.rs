@@ -1,0 +1,30 @@
+//! Progress events streamed from the runner to a renderer.
+
+use crate::trial::TrialRecord;
+use crate::variant::Variant;
+use crate::verdict::Summary;
+
+/// One step of a run. `index` is the 0-based position of the work item.
+#[derive(Debug, Clone)]
+pub enum RunEvent {
+    RunStarted {
+        run_id: String,
+        total: usize,
+    },
+    TrialStarted {
+        index: usize,
+        assistant: String,
+        model: Option<String>,
+        scenario_id: String,
+        variant: Variant,
+        trial_index: u32,
+    },
+    TrialFinished {
+        index: usize,
+        record: TrialRecord,
+    },
+    RunFinished {
+        summary: Summary,
+        complete: bool,
+    },
+}

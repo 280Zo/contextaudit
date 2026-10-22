@@ -1,0 +1,429 @@
+//! Paired comparisons between variants and the run summary.
+
+use std::collections::{BTreeMap, HashMap};
+
+use serde::Serialize;
+
+use crate::measure::{Change, MeasureDef, MeasureId, classify};
+use crate::stats::{Interval, RESAMPLES, bootstrap_ratio, bootstrap_weighted_mean, mcnemar_exact};
+use crate::trial::{Outcome, TrialRecord};
+use crate::variant::Variant;
+
+/// Summary schema version written to `summary.json`.
+pub const SUMMARY_SCHEMA: u32 = 1;
+
+/// Overall judgement for one assistant+model pair, ordered from best to worst.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Verdict {
+    Pass,
+    Review,
+    Regression,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MeasureResult {
+    pub change: Change,
+    pub interval: Option<Interval>,
+    pub margin: f64,
+}
+
+/// `to` compared with `from`. Intervals are `to − from` (pass rate, as a
+/// fraction) or `to / from − 1` (relative measures).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Comparison {
+    pub from: Variant,
+    pub to: Variant,
+    pub n_pairs: usize,
+    pub measures: BTreeMap<MeasureId, MeasureResult>,
+    pub mcnemar_p: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PairSummary {
+    pub assistant: String,
+    pub model: Option<String>,
+    pub verdict: Verdict,
+    pub reasons: Vec<String>,
+    pub candidate_vs_baseline: Comparison,
+    pub baseline_vs_none: Comparison,
+    pub candidate_vs_none: Comparison,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Counts {
+    pub total: usize,
+    pub pass: usize,
+    pub fail: usize,
+    pub error: usize,
+    pub contaminated: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Summary {
+    pub schema: u32,
+    pub run_id: String,
+    pub complete: bool,
+    pub overall: Verdict,
+    pub pairs: Vec<PairSummary>,
+    pub counts: Counts,
+}
+
+/// Placeholder until the verdict rules land: every comparison needs review.
+pub fn decide(_c: &Comparison) -> (Verdict, Vec<String>) {
+    (Verdict::Review, Vec::new())
+}
+
+type PairKey<'a> = (&'a str, Option<&'a str>, &'a str, u32);
+
+fn key(r: &TrialRecord) -> PairKey<'_> {
+    (
+        &r.assistant,
+        r.model.as_deref(),
+        &r.scenario_id,
+        r.trial_index,
+    )
+}
+
+fn usable(o: Outcome) -> bool {
+    matches!(o, Outcome::Pass | Outcome::Fail)
+}
+
+fn value(r: &TrialRecord, id: MeasureId) -> Option<f64> {
+    match id {
+        MeasureId::PassRate => Some(if r.outcome == Outcome::Pass { 1.0 } else { 0.0 }),
+        MeasureId::InputTokens => r.usage.input_tokens.map(|v| v as f64),
+        MeasureId::OutputTokens => r.usage.output_tokens.map(|v| v as f64),
+        MeasureId::Cost => r.usage.cost_usd,
+        MeasureId::Time => Some(r.elapsed_ms as f64),
+        MeasureId::Effort => r.usage.turns.map(f64::from),
+    }
+}
+
+/// [`compare_with`] using the production resample count.
+pub fn compare(
+    records: &[TrialRecord],
+    weights: &HashMap<String, f64>,
+    from: Variant,
+    to: Variant,
+    defs: &[MeasureDef],
+    seed: u64,
+) -> Comparison {
+    compare_with(records, weights, from, to, defs, seed, RESAMPLES)
+}
+
+/// Pairs `from` and `to` trials on (assistant, model, scenario, trial index),
+/// drops pairs where either side is `Error` or `Contaminated`, and classifies
+/// every measure. `weights` maps scenario id to weight (missing means 1).
+pub fn compare_with(
+    records: &[TrialRecord],
+    weights: &HashMap<String, f64>,
+    from: Variant,
+    to: Variant,
+    defs: &[MeasureDef],
+    seed: u64,
+    resamples: usize,
+) -> Comparison {
+    let side = |v: Variant| -> BTreeMap<PairKey<'_>, &TrialRecord> {
+        records
+            .iter()
+            .filter(|r| r.variant == v)
+            .map(|r| (key(r), r))
+            .collect()
+    };
+    let to_side = side(to);
+    let pairs: Vec<(&TrialRecord, &TrialRecord)> = side(from)
+        .into_iter()
+        .filter_map(|(k, a)| to_side.get(&k).map(|b| (a, *b)))
+        .filter(|(a, b)| usable(a.outcome) && usable(b.outcome))
+        .collect();
+    let n_pairs = pairs.len();
+
+    let mcnemar_p = (n_pairs > 0).then(|| {
+        let passed = |r: &TrialRecord| r.outcome == Outcome::Pass;
+        let b01 = pairs
+            .iter()
+            .filter(|(a, b)| !passed(a) && passed(b))
+            .count();
+        let b10 = pairs
+            .iter()
+            .filter(|(a, b)| passed(a) && !passed(b))
+            .count();
+        mcnemar_exact(b01 as u64, b10 as u64)
+    });
+
+    let measures = defs
+        .iter()
+        .map(|def| {
+            let values: Vec<(f64, f64, f64)> = pairs
+                .iter()
+                .filter_map(|(a, b)| {
+                    let weight = weights.get(&a.scenario_id).copied().unwrap_or(1.0);
+                    Some((value(a, def.id)?, value(b, def.id)?, weight))
+                })
+                .collect();
+            let interval = if def.relative {
+                let base: Vec<f64> = values.iter().map(|v| v.0).collect();
+                let cand: Vec<f64> = values.iter().map(|v| v.1).collect();
+                bootstrap_ratio(&base, &cand, resamples, seed)
+            } else {
+                let deltas: Vec<f64> = values.iter().map(|(a, b, w)| w * (b - a)).collect();
+                let ws: Vec<f64> = values.iter().map(|v| v.2).collect();
+                bootstrap_weighted_mean(&deltas, &ws, resamples, seed)
+            };
+            // With no values at all, judge on the usable pair count so that
+            // too few pairs reads as inconclusive and enough reads as absent.
+            let n = if values.is_empty() {
+                n_pairs
+            } else {
+                values.len()
+            };
+            let result = MeasureResult {
+                change: classify(interval.as_ref(), def, n),
+                interval,
+                margin: def.margin,
+            };
+            (def.id, result)
+        })
+        .collect();
+
+    Comparison {
+        from,
+        to,
+        n_pairs,
+        measures,
+        mcnemar_p,
+    }
+}
+
+/// Counts outcomes over `records`.
+pub fn count(records: &[TrialRecord]) -> Counts {
+    let mut c = Counts {
+        total: records.len(),
+        ..Counts::default()
+    };
+    for r in records {
+        match r.outcome {
+            Outcome::Pass => c.pass += 1,
+            Outcome::Fail => c.fail += 1,
+            Outcome::Error => c.error += 1,
+            Outcome::Contaminated => c.contaminated += 1,
+        }
+    }
+    c
+}
+
+/// Builds the run summary. `pairs` lists every assistant+model pair in run
+/// order, including pairs with no finished trials.
+#[allow(clippy::too_many_arguments)]
+pub fn summarize(
+    run_id: &str,
+    complete: bool,
+    pairs: &[(String, Option<String>)],
+    records: &[TrialRecord],
+    weights: &HashMap<String, f64>,
+    defs: &[MeasureDef],
+    seed: u64,
+    resamples: usize,
+) -> Summary {
+    let pairs: Vec<PairSummary> = pairs
+        .iter()
+        .map(|(assistant, model)| {
+            let own: Vec<TrialRecord> = records
+                .iter()
+                .filter(|r| &r.assistant == assistant && &r.model == model)
+                .cloned()
+                .collect();
+            let cmp = |from, to| compare_with(&own, weights, from, to, defs, seed, resamples);
+            let candidate_vs_baseline = cmp(Variant::Baseline, Variant::Candidate);
+            let (verdict, reasons) = decide(&candidate_vs_baseline);
+            PairSummary {
+                assistant: assistant.clone(),
+                model: model.clone(),
+                verdict,
+                reasons,
+                baseline_vs_none: cmp(Variant::None, Variant::Baseline),
+                candidate_vs_none: cmp(Variant::None, Variant::Candidate),
+                candidate_vs_baseline,
+            }
+        })
+        .collect();
+    Summary {
+        schema: SUMMARY_SCHEMA,
+        run_id: run_id.to_owned(),
+        complete,
+        overall: pairs
+            .iter()
+            .map(|p| p.verdict)
+            .max()
+            .unwrap_or(Verdict::Review),
+        pairs,
+        counts: count(records),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assistant::Usage;
+    use crate::measure::defaults;
+
+    fn rec(scenario: &str, t: u32, variant: Variant, outcome: Outcome, tokens: u64) -> TrialRecord {
+        TrialRecord {
+            run_id: "r".into(),
+            assistant: "mock".into(),
+            model: Some("aware".into()),
+            scenario_id: scenario.into(),
+            variant,
+            trial_index: t,
+            outcome,
+            checks: Vec::new(),
+            usage: Usage {
+                input_tokens: Some(tokens),
+                ..Usage::default()
+            },
+            elapsed_ms: 100,
+            truncated: false,
+            fingerprints: Vec::new(),
+            error: None,
+        }
+    }
+
+    fn records(n: u32, base: Outcome, cand: Outcome) -> Vec<TrialRecord> {
+        (0..n)
+            .flat_map(|t| {
+                [
+                    rec("s", t, Variant::Baseline, base, 100),
+                    rec("s", t, Variant::Candidate, cand, 110),
+                ]
+            })
+            .collect()
+    }
+
+    fn cmp(rs: &[TrialRecord]) -> Comparison {
+        compare_with(
+            rs,
+            &HashMap::new(),
+            Variant::Baseline,
+            Variant::Candidate,
+            &defaults(),
+            42,
+            500,
+        )
+    }
+
+    #[test]
+    fn compare_fills_every_measure() {
+        let c = cmp(&records(12, Outcome::Fail, Outcome::Pass));
+        assert_eq!(c.n_pairs, 12);
+        let pass = &c.measures[&MeasureId::PassRate];
+        assert_eq!(pass.change, Change::Better);
+        assert_eq!(pass.interval.unwrap().estimate, 1.0);
+        let input = &c.measures[&MeasureId::InputTokens];
+        assert_eq!(input.change, Change::Worse);
+        assert!((input.interval.unwrap().estimate - 0.10).abs() < 1e-12);
+        assert_eq!(c.measures[&MeasureId::Time].change, Change::Same);
+        assert_eq!(c.measures[&MeasureId::Cost].change, Change::Absent);
+        assert_eq!(c.measures[&MeasureId::Cost].interval, None);
+        assert!(c.mcnemar_p.unwrap() < 0.001);
+    }
+
+    #[test]
+    fn error_and_contaminated_pairs_are_dropped() {
+        let mut rs = records(12, Outcome::Fail, Outcome::Pass);
+        rs[1].outcome = Outcome::Error;
+        rs[1].error = None;
+        rs[2].outcome = Outcome::Contaminated;
+        let c = cmp(&rs);
+        assert_eq!(c.n_pairs, 10);
+        // A pass carrying a cleanup error still counts.
+        assert_eq!(rs[5].outcome, Outcome::Pass);
+        rs[5].error = Some("cleanup failed: x".into());
+        assert_eq!(cmp(&rs).n_pairs, 10);
+    }
+
+    #[test]
+    fn too_few_pairs_makes_every_measure_inconclusive() {
+        let c = cmp(&records(9, Outcome::Fail, Outcome::Pass));
+        for (id, m) in &c.measures {
+            assert_eq!(m.change, Change::Inconclusive, "{id:?}");
+        }
+    }
+
+    #[test]
+    fn pass_rate_is_weighted_by_scenario() {
+        // Heavy scenario improves, light scenario regresses.
+        let mut rs = Vec::new();
+        for t in 0..6 {
+            rs.push(rec("heavy", t, Variant::Baseline, Outcome::Fail, 1));
+            rs.push(rec("heavy", t, Variant::Candidate, Outcome::Pass, 1));
+            rs.push(rec("light", t, Variant::Baseline, Outcome::Pass, 1));
+            rs.push(rec("light", t, Variant::Candidate, Outcome::Fail, 1));
+        }
+        let weights = HashMap::from([("heavy".to_owned(), 3.0), ("light".to_owned(), 1.0)]);
+        let c = compare_with(
+            &rs,
+            &weights,
+            Variant::Baseline,
+            Variant::Candidate,
+            &defaults(),
+            42,
+            500,
+        );
+        let est = c.measures[&MeasureId::PassRate].interval.unwrap().estimate;
+        assert!((est - 0.5).abs() < 1e-12, "{est}");
+    }
+
+    #[test]
+    fn summary_counts_and_stub_verdict() {
+        let mut rs = records(10, Outcome::Fail, Outcome::Pass);
+        rs[0].outcome = Outcome::Error;
+        let pairs = [("mock".to_owned(), Some("aware".to_owned()))];
+        let s = summarize(
+            "r",
+            true,
+            &pairs,
+            &rs,
+            &HashMap::new(),
+            &defaults(),
+            42,
+            200,
+        );
+        assert_eq!(s.schema, 1);
+        assert_eq!(s.overall, Verdict::Review);
+        assert_eq!(
+            s.counts,
+            Counts {
+                total: 20,
+                pass: 10,
+                fail: 9,
+                error: 1,
+                contaminated: 0
+            }
+        );
+        assert_eq!(s.pairs.len(), 1);
+        assert_eq!(s.pairs[0].candidate_vs_baseline.n_pairs, 9);
+        assert_eq!(s.pairs[0].baseline_vs_none.n_pairs, 0);
+        assert_eq!(s.pairs[0].baseline_vs_none.mcnemar_p, None);
+    }
+
+    #[test]
+    fn summary_serializes_lowercase_names() {
+        let pairs = [("mock".to_owned(), None)];
+        let s = summarize(
+            "r",
+            false,
+            &pairs,
+            &[],
+            &HashMap::new(),
+            &defaults(),
+            42,
+            10,
+        );
+        let v = serde_json::to_value(&s).unwrap();
+        assert_eq!(v["overall"], "review");
+        let m = &v["pairs"][0]["candidate_vs_baseline"];
+        assert_eq!(m["from"], "baseline");
+        assert_eq!(m["measures"]["pass_rate"]["change"], "inconclusive");
+    }
+}

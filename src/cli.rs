@@ -8,6 +8,7 @@ use crate::measure::MeasureId;
 
 const MAX_NAME_LEN: usize = 32;
 const MAX_MODEL_LEN: usize = 128;
+const MAX_MARGIN_PERCENT: f64 = 10_000.0;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -130,12 +131,13 @@ impl FromStr for MarginOverride {
         let percent: f64 = value
             .parse()
             .map_err(|_| ParseError::Margin(s.to_owned()))?;
-        if !percent.is_finite() || percent < 0.0 {
+        if !percent.is_finite() || !(0.0..=MAX_MARGIN_PERCENT).contains(&percent) {
             return Err(ParseError::Margin(s.to_owned()));
         }
+        // `+ 0.0` turns -0 into 0.
         Ok(Self {
             measure,
-            value: percent / 100.0,
+            value: percent / 100.0 + 0.0,
         })
     }
 }

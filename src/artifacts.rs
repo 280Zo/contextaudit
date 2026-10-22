@@ -1,0 +1,190 @@
+//! Run artifacts: `trials.jsonl`, `manifest.json` and `summary.json`.
+
+use std::collections::BTreeMap;
+use std::fs::{File, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+
+use crate::error::RunError;
+use crate::measure::MeasureId;
+use crate::trial::TrialRecord;
+use crate::variant::FileEntry;
+
+/// Schema version of every artifact file.
+pub const SCHEMA: u32 = 1;
+pub const TRIALS_FILE: &str = "trials.jsonl";
+pub const MANIFEST_FILE: &str = "manifest.json";
+pub const SUMMARY_FILE: &str = "summary.json";
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Manifest {
+    pub schema: u32,
+    pub tool_version: String,
+    pub created_at: String,
+    pub complete: bool,
+    pub pack: PackInfo,
+    pub variants: Variants,
+    pub assistants: Vec<AssistantInfo>,
+    pub settings: Settings,
+    pub backend: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PackInfo {
+    pub name: String,
+    pub version: String,
+    pub hash: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Variants {
+    pub baseline: VariantInfo,
+    pub candidate: VariantInfo,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct VariantInfo {
+    pub source: String,
+    pub files: Vec<FileEntry>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AssistantInfo {
+    pub name: String,
+    pub model: Option<String>,
+    pub image: String,
+    pub digest: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Settings {
+    pub trials: u32,
+    pub margins: BTreeMap<MeasureId, f64>,
+    pub seed: u64,
+    pub resamples: usize,
+    pub min_pairs: usize,
+}
+
+/// One `trials.jsonl` line: the schema version followed by the record fields.
+#[derive(Serialize)]
+struct TrialLine<'a> {
+    schema: u32,
+    #[serde(flatten)]
+    record: &'a TrialRecord,
+}
+
+/// `trials.jsonl`, appended one line per finished trial.
+pub struct TrialLog {
+    file: File,
+    path: PathBuf,
+}
+
+impl TrialLog {
+    /// Creates `trials.jsonl` in `run_dir`; fails if it already exists.
+    pub fn create(run_dir: &Path) -> Result<Self, RunError> {
+        let path = run_dir.join(TRIALS_FILE);
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .map_err(io_err("create", &path))?;
+        Ok(Self { file, path })
+    }
+
+    pub fn append(&mut self, record: &TrialRecord) -> Result<(), RunError> {
+        let mut line = trial_line(record).map_err(|source| RunError::Json {
+            path: self.path.display().to_string(),
+            source,
+        })?;
+        line.push('\n');
+        self.file
+            .write_all(line.as_bytes())
+            .and_then(|()| self.file.flush())
+            .map_err(io_err("write", &self.path))
+    }
+}
+
+fn trial_line(record: &TrialRecord) -> Result<String, serde_json::Error> {
+    serde_json::to_string(&TrialLine {
+        schema: SCHEMA,
+        record,
+    })
+}
+
+/// Writes `value` as pretty JSON to `path`, replacing any previous file.
+pub fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), RunError> {
+    let mut bytes = serde_json::to_vec_pretty(value).map_err(|source| RunError::Json {
+        path: path.display().to_string(),
+        source,
+    })?;
+    bytes.push(b'\n');
+    std::fs::write(path, bytes).map_err(io_err("write", path))
+}
+
+pub(crate) fn io_err(op: &'static str, path: &Path) -> impl FnOnce(std::io::Error) -> RunError {
+    let path = path.display().to_string();
+    move |source| RunError::Io { op, path, source }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assistant::Usage;
+    use crate::check::CheckResult;
+    use crate::trial::Outcome;
+    use crate::variant::Variant;
+
+    fn record() -> TrialRecord {
+        TrialRecord {
+            run_id: "20261022T120000Z-ab12".into(),
+            assistant: "mock".into(),
+            model: None,
+            scenario_id: "s1".into(),
+            variant: Variant::Candidate,
+            trial_index: 1,
+            outcome: Outcome::Pass,
+            checks: vec![CheckResult {
+                name: "c".into(),
+                passed: true,
+                required: true,
+                detail: None,
+            }],
+            usage: Usage {
+                input_tokens: Some(3),
+                cost_usd: Some(0.25),
+                ..Usage::default()
+            },
+            elapsed_ms: 12,
+            truncated: false,
+            fingerprints: Vec::new(),
+            error: Some("cleanup failed: x".into()),
+        }
+    }
+
+    #[test]
+    fn trial_record_round_trips_through_jsonl_line() {
+        let rec = record();
+        let line = trial_line(&rec).unwrap();
+        assert!(!line.contains('\n'));
+        let value: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(value["schema"], 1);
+        assert_eq!(value["variant"], "candidate");
+        assert_eq!(value["outcome"], "pass");
+        assert!(value["model"].is_null());
+        let back: TrialRecord = serde_json::from_str(&line).unwrap();
+        assert_eq!(back, rec);
+    }
+
+    #[test]
+    fn trial_log_appends_lines_and_refuses_existing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut log = TrialLog::create(dir.path()).unwrap();
+        log.append(&record()).unwrap();
+        log.append(&record()).unwrap();
+        let text = std::fs::read_to_string(dir.path().join(TRIALS_FILE)).unwrap();
+        assert_eq!(text.lines().count(), 2);
+        assert!(TrialLog::create(dir.path()).is_err());
+    }
+}
