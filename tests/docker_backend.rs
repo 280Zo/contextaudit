@@ -2,6 +2,7 @@
 //! busybox image; run them with `cargo test -- --ignored`.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bollard::Docker;
@@ -175,6 +176,36 @@ async fn docker_exec_timeout_sets_flag() {
     backend.shutdown().await.unwrap();
     assert!(result.timed_out);
     assert!(result.elapsed < Duration::from_secs(10));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a running Docker daemon"]
+async fn docker_shutdown_races_concurrent_acquire() {
+    let (backend, mock, id) = prepared("race", 3).await;
+    let backend: Arc<Box<dyn Backend>> = Arc::new(backend);
+    let mut acquires = Vec::new();
+    for _ in 0..8 {
+        let backend = Arc::clone(&backend);
+        let image = mock.image();
+        acquires.push(tokio::spawn(async move {
+            // Sandboxes are dropped without destroy, as a cancelled worker would.
+            backend.acquire(&image).await.map(drop).is_ok()
+        }));
+    }
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    // Cancel two callers mid-acquire, then shut down while the rest are in flight.
+    acquires[0].abort();
+    acquires[1].abort();
+    backend.shutdown().await.unwrap();
+    for handle in acquires {
+        let _ = handle.await;
+    }
+    // Give any stray background work time to land before checking.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(labeled_containers(&id).await, Vec::<String>::new());
+    let after = backend.acquire(&mock.image()).await;
+    assert!(after.is_err(), "acquire after shutdown must fail");
+    assert_eq!(labeled_containers(&id).await, Vec::<String>::new());
 }
 
 #[tokio::test]

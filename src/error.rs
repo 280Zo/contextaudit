@@ -167,6 +167,8 @@ pub enum BackendError {
     },
     #[error("exec failed: {0}")]
     Exec(String),
+    #[error("backend is shut down; no new sandboxes can be acquired")]
+    ShutDown,
 }
 
 /// Errors from loading a variant folder. Paths are relative to the folder root,

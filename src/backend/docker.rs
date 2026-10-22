@@ -47,12 +47,21 @@ struct Pool {
     pending: usize,
 }
 
+/// State shared with background creation tasks. Every container is created by a
+/// task registered in `tasks`. `closed` is set while holding the `tasks` lock,
+/// and tasks are only registered after checking `closed` under that lock, so
+/// once `shutdown` has drained `tasks` no new container can be created.
+/// Lock order: `tasks`, then `pools`.
 #[derive(Default)]
 struct Shared {
     pools: Mutex<HashMap<String, Pool>>,
-    refills: Mutex<Vec<JoinHandle<()>>>,
+    tasks: Mutex<Vec<JoinHandle<()>>>,
     closed: AtomicBool,
 }
+
+/// What a creation task does with its result. Returns a container id that the
+/// task must remove because nobody will use it.
+type Deliver = Box<dyn FnOnce(&Shared, Result<String, BackendError>) -> Option<String> + Send>;
 
 pub struct DockerBackend {
     docker: Result<Docker, String>,
@@ -79,10 +88,44 @@ impl DockerBackend {
             .map_err(|reason| BackendError::Unavailable(reason.clone()))
     }
 
+    fn is_closed(&self) -> bool {
+        self.shared.closed.load(Ordering::SeqCst)
+    }
+
+    /// Refuses new sandboxes and returns the creation tasks still to await.
+    fn close(&self) -> Vec<JoinHandle<()>> {
+        let mut tasks = lock(&self.shared.tasks);
+        self.shared.closed.store(true, Ordering::SeqCst);
+        tasks.drain(..).collect()
+    }
+
+    /// Spawns a tracked task that creates one container and hands it to
+    /// `deliver`. Must be called with the `tasks` lock held and `closed` false.
+    fn spawn_create(
+        &self,
+        tasks: &mut Vec<JoinHandle<()>>,
+        docker: &Docker,
+        image: &str,
+        deliver: Deliver,
+    ) {
+        tasks.retain(|h| !h.is_finished());
+        let docker = docker.clone();
+        let image = image.to_owned();
+        let run_id = self.run_id.clone();
+        let shared = Arc::clone(&self.shared);
+        tasks.push(tokio::spawn(async move {
+            let created = create_started(&docker, &image, &run_id).await;
+            if let Some(id) = deliver(&shared, created) {
+                let _ = remove(&docker, &id).await;
+            }
+        }));
+    }
+
     /// Starts enough containers in the background to bring the pool for
-    /// `image` back up to `prewarm`.
+    /// `image` back up to `prewarm`. Does nothing after shutdown.
     fn refill(&self, docker: &Docker, image: &str) {
-        if self.shared.closed.load(Ordering::SeqCst) {
+        let mut tasks = lock(&self.shared.tasks);
+        if self.is_closed() {
             return;
         }
         let need = {
@@ -92,34 +135,78 @@ impl DockerBackend {
             pool.pending += need;
             need
         };
-        let mut refills = lock(&self.shared.refills);
-        refills.retain(|h| !h.is_finished());
         for _ in 0..need {
-            let docker = docker.clone();
-            let image = image.to_owned();
-            let run_id = self.run_id.clone();
-            let shared = Arc::clone(&self.shared);
-            refills.push(tokio::spawn(async move {
-                let created = create_started(&docker, &image, &run_id).await;
-                let leftover = {
-                    let mut pools = lock(&shared.pools);
-                    let pool = pools.entry(image).or_default();
-                    pool.pending -= 1;
-                    match created {
-                        Ok(id) if shared.closed.load(Ordering::SeqCst) => Some(id),
-                        Ok(id) => {
-                            pool.ready.push(id);
-                            None
-                        }
-                        // The pool is an optimization; acquire creates on demand.
-                        Err(_) => None,
+            let key = image.to_owned();
+            let deliver: Deliver = Box::new(move |shared, created| {
+                let mut pools = lock(&shared.pools);
+                let pool = pools.entry(key).or_default();
+                pool.pending = pool.pending.saturating_sub(1);
+                match created {
+                    Ok(id) if shared.closed.load(Ordering::SeqCst) => Some(id),
+                    Ok(id) => {
+                        pool.ready.push(id);
+                        None
                     }
-                };
-                if let Some(id) = leftover {
-                    let _ = remove(&docker, &id).await;
+                    // The pool is an optimization; acquire creates on demand.
+                    Err(_) => None,
                 }
-            }));
+            });
+            self.spawn_create(&mut tasks, docker, image, deliver);
         }
+    }
+
+    /// Creates a container for a caller. The creation runs in a tracked task so
+    /// that a cancelled caller cannot leave an untracked container behind: if
+    /// the caller is gone or shutdown has begun, the task removes it.
+    async fn create_for_caller(
+        &self,
+        docker: &Docker,
+        image: &str,
+    ) -> Result<String, BackendError> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        {
+            let mut tasks = lock(&self.shared.tasks);
+            if self.is_closed() {
+                return Err(BackendError::ShutDown);
+            }
+            let deliver: Deliver = Box::new(move |shared, created| match created {
+                Ok(id) if shared.closed.load(Ordering::SeqCst) => {
+                    let _ = tx.send(Err(BackendError::ShutDown));
+                    Some(id)
+                }
+                Ok(id) => match tx.send(Ok(id)) {
+                    Ok(()) => None,
+                    Err(unsent) => unsent.ok(),
+                },
+                Err(e) => {
+                    let _ = tx.send(Err(e));
+                    None
+                }
+            });
+            self.spawn_create(&mut tasks, docker, image, deliver);
+        }
+        rx.await
+            .map_err(|_| BackendError::Exec("container creation task ended early".to_owned()))?
+    }
+
+    /// Lists every container with this run's label and force-removes it.
+    async fn remove_labeled(&self, docker: &Docker) -> Result<(), BackendError> {
+        let filters = HashMap::from([("label", vec![format!("{RUN_LABEL}={}", self.run_id)])]);
+        let options = ListContainersOptionsBuilder::default()
+            .all(true)
+            .filters(&filters)
+            .build();
+        let containers = docker
+            .list_containers(Some(options))
+            .await
+            .map_err(docker_err("list containers"))?;
+        let mut first_err = None;
+        for id in containers.into_iter().filter_map(|c| c.id) {
+            if let Err(e) = remove(docker, &id).await {
+                first_err.get_or_insert(e);
+            }
+        }
+        first_err.map_or(Ok(()), Err)
     }
 }
 
@@ -154,6 +241,9 @@ impl Backend for DockerBackend {
     }
 
     async fn acquire(&self, image: &ImageRef) -> Result<Box<dyn Sandbox>, BackendError> {
+        if self.is_closed() {
+            return Err(BackendError::ShutDown);
+        }
         let docker = self.client()?;
         let reference = image_ref(image)?;
         let pooled = lock(&self.shared.pools)
@@ -161,8 +251,12 @@ impl Backend for DockerBackend {
             .and_then(|pool| pool.ready.pop());
         let id = match pooled {
             Some(id) => id,
-            None => create_started(docker, &reference, &self.run_id).await?,
+            None => self.create_for_caller(docker, &reference).await?,
         };
+        if self.is_closed() {
+            // Shutdown began meanwhile; its label sweep removes this container.
+            return Err(BackendError::ShutDown);
+        }
         self.refill(docker, &reference);
         Ok(Box::new(DockerSandbox {
             docker: docker.clone(),
@@ -170,30 +264,19 @@ impl Backend for DockerBackend {
         }))
     }
 
+    /// Refuses further acquires, removes labeled containers, waits for every
+    /// in-flight creation, then sweeps the label again for anything created
+    /// during the first pass.
     async fn shutdown(&self) -> Result<(), BackendError> {
-        self.shared.closed.store(true, Ordering::SeqCst);
-        let refills: Vec<_> = lock(&self.shared.refills).drain(..).collect();
-        for handle in refills {
+        let tasks = self.close();
+        let docker = self.client()?;
+        let first = self.remove_labeled(docker).await;
+        for handle in tasks {
             let _ = handle.await;
         }
         lock(&self.shared.pools).clear();
-        let docker = self.client()?;
-        let filters = HashMap::from([("label", vec![format!("{RUN_LABEL}={}", self.run_id)])]);
-        let options = ListContainersOptionsBuilder::default()
-            .all(true)
-            .filters(&filters)
-            .build();
-        let containers = docker
-            .list_containers(Some(options))
-            .await
-            .map_err(docker_err("list containers"))?;
-        let mut first_err = None;
-        for id in containers.into_iter().filter_map(|c| c.id) {
-            if let Err(e) = remove(docker, &id).await {
-                first_err.get_or_insert(e);
-            }
-        }
-        first_err.map_or(Ok(()), Err)
+        let second = self.remove_labeled(docker).await;
+        first.and(second)
     }
 
     fn isolates(&self) -> bool {
@@ -551,6 +634,30 @@ mod tests {
                 "{bad:?}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn acquire_after_shutdown_is_refused() {
+        let backend = DockerBackend::new("r", 2);
+        backend.close();
+        let image = img("busybox:1.37", &format!("sha256:{HEX}"));
+        assert!(matches!(
+            backend.acquire(&image).await,
+            Err(BackendError::ShutDown)
+        ));
+    }
+
+    #[tokio::test]
+    async fn refill_after_shutdown_spawns_nothing() {
+        let backend = DockerBackend::new("r", 2);
+        backend.close();
+        // Connecting is lazy, so this needs no daemon.
+        let Ok(docker) = backend.docker.clone() else {
+            return;
+        };
+        backend.refill(&docker, "busybox@sha256:00");
+        assert!(lock(&backend.shared.tasks).is_empty());
+        assert!(lock(&backend.shared.pools).is_empty());
     }
 
     #[test]
