@@ -6,3 +6,4 @@ pub mod cli;
 pub mod error;
 pub mod measure;
 pub mod pack;
+pub mod variant;

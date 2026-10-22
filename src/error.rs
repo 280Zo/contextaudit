@@ -39,3 +39,37 @@ pub enum AssistantError {
     #[error("invalid mock mode {0:?}: expected one of aware, vulnerable, safe, empty")]
     MockMode(String),
 }
+
+/// Errors from loading a variant folder. Paths are relative to the folder root,
+/// except in `RootNotDirectory` and `RootIo`, which name the root itself.
+#[derive(Debug, thiserror::Error)]
+pub enum VariantError {
+    #[error("variant folder {0:?} is not a directory (symlinks are not followed)")]
+    RootNotDirectory(String),
+    #[error("cannot read variant folder {path:?}: {source}")]
+    RootIo {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("variant file {0:?} is a symlink; symlinks are not allowed")]
+    Symlink(String),
+    #[error("variant entry {0:?} is not a regular file or directory")]
+    NotRegular(String),
+    #[error("variant path {0:?} is not valid UTF-8")]
+    NonUtf8(String),
+    #[error("variant path {0:?} has an unsafe component (empty, '.', '..' or a backslash)")]
+    UnsafePath(String),
+    #[error("variant file {path:?} is {bytes} bytes; the limit is 1048576 bytes (1 MiB)")]
+    TooLarge { path: String, bytes: u64 },
+    #[error("variant folder has more than 1000 files; stopped at {path:?}")]
+    TooManyFiles { path: String },
+    #[error("variant file {path:?} changed while it was being read")]
+    Changed { path: String },
+    #[error("cannot read variant path {path:?}: {source}")]
+    Io {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+}
