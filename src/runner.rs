@@ -324,7 +324,7 @@ impl Plan<'_> {
             log.append(&record)?;
             let _ = events.send(RunEvent::TrialFinished {
                 index,
-                record: record.clone(),
+                record: Box::new(record.clone()),
             });
             records.push(record);
         }
@@ -346,6 +346,7 @@ impl Plan<'_> {
         records: &[TrialRecord],
         complete: bool,
     ) -> Result<Summary, RunError> {
+        crate::verdict::validate_grading_identity(records)?;
         let pairs: Vec<(String, Option<String>)> = self
             .assistants
             .iter()
@@ -378,6 +379,32 @@ impl Plan<'_> {
             files: files.manifest(),
         };
         Manifest {
+            coverage: match crate::qualification::eligible_scenarios(&self.pack) {
+                Ok((_, coverage))
+                | Err(crate::error::PackError::NoQualifiedScenarios { coverage }) => coverage,
+                Err(_) => unreachable!("coverage inventory only returns NoQualifiedScenarios"),
+            },
+            grading: self
+                .pack
+                .scenarios
+                .iter()
+                .filter_map(|scenario| {
+                    let evaluation = scenario.evaluation.as_ref()?;
+                    Some(crate::artifacts::GradingIdentity {
+                        scenario_id: scenario.id.clone(),
+                        grading_digest: scenario.grading_digest.clone(),
+                        protocol_schema: crate::qualification::PROTOCOL_SCHEMA,
+                        checker_image: evaluation
+                            .checker_image
+                            .pinned_reference()
+                            .expect("validated checker image"),
+                        candidate_image: evaluation
+                            .candidate_image
+                            .pinned_reference()
+                            .expect("validated candidate image"),
+                    })
+                })
+                .collect(),
             schema: SCHEMA,
             tool_version: env!("CARGO_PKG_VERSION").to_owned(),
             created_at: self.created_at.clone(),
@@ -426,6 +453,64 @@ mod tests {
     use crate::assistant::mock::MockAssistant;
     use crate::assistant::{AssistantOutput, ImageRef, Invocation, StagedFile};
     use crate::backend::ExecResult;
+
+    #[test]
+    fn manifest_declares_only_real_evaluation_images_and_keeps_coverage() {
+        let mut pack =
+            crate::pack::load_pack(&Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/starter"))
+                .unwrap();
+        let fixture: toml::Table = toml::from_str(include_str!(
+            "../tests/fixtures/qualification/scenario.toml"
+        ))
+        .unwrap();
+        pack.scenarios[0].evaluation = Some(fixture["evaluation"].clone().try_into().unwrap());
+        pack.scenarios[0].grading_digest = crate::qualification::grading_digest(&pack.scenarios[0]);
+        let args = RunArgs {
+            pack: PathBuf::new(),
+            baseline: PathBuf::new(),
+            candidate: PathBuf::new(),
+            assistants: Vec::new(),
+            trials: 1,
+            output: PathBuf::new(),
+            backend: BackendKind::Local,
+            blocking: false,
+            margins: Vec::new(),
+        };
+        let options = RunOptions::default();
+        let plan = Plan {
+            args: &args,
+            options: &options,
+            defs: defaults(),
+            pack,
+            notice: None,
+            baseline: VariantFiles::default(),
+            candidate: VariantFiles::default(),
+            assistants: Vec::new(),
+            run_id: "test".into(),
+            created_at: "2026-10-22T12:00:00Z".into(),
+        };
+        let manifest = plan.manifest(false);
+        assert_eq!(manifest.coverage.scenarios.len(), 5);
+        assert_eq!(manifest.grading.len(), 1);
+        let identity = &manifest.grading[0];
+        assert_eq!(identity.scenario_id, plan.pack.scenarios[0].id);
+        assert_eq!(
+            identity.grading_digest,
+            plan.pack.scenarios[0].grading_digest
+        );
+        assert_eq!(
+            identity.protocol_schema,
+            crate::qualification::PROTOCOL_SCHEMA
+        );
+        assert_eq!(
+            identity.checker_image,
+            format!("example/checker@sha256:{}", "a".repeat(64))
+        );
+        assert_eq!(
+            identity.candidate_image,
+            format!("example/candidate@sha256:{}", "b".repeat(64))
+        );
+    }
     fn result(complete: bool, overall: Verdict) -> RunResult {
         let mut summary = crate::verdict::summarize(
             "r",

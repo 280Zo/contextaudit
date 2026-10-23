@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::measure::{Change, MIN_PAIRS, MeasureDef, MeasureId, classify};
 use crate::stats::{Interval, RESAMPLES, bootstrap_ratio, bootstrap_weighted_mean, mcnemar_exact};
@@ -12,8 +12,86 @@ use crate::variant::Variant;
 /// Summary schema version written to `summary.json`.
 pub const SUMMARY_SCHEMA: u32 = 2;
 
+/// Rejects incomplete, legacy or conflicting current identities before summary.
+/// Errors deliberately never quote artifact-controlled identifiers or JSON.
+pub fn validate_grading_identity(records: &[TrialRecord]) -> Result<(), crate::error::RunError> {
+    use crate::error::RunError;
+    let mut scenarios = HashMap::new();
+    let mut digest_scenarios = HashMap::new();
+    let mut check_sets = HashMap::new();
+    let mut checks = HashMap::new();
+    for record in records {
+        if record.schema != crate::artifacts::SCHEMA
+            || !valid_digest(&record.grading_digest)
+            || record.scenario_id.is_empty()
+        {
+            return Err(RunError::Evidence(
+                "missing, malformed or unsupported current identity",
+            ));
+        }
+        if scenarios
+            .insert(&record.scenario_id, &record.grading_digest)
+            .is_some_and(|previous| previous != &record.grading_digest)
+        {
+            return Err(RunError::Evidence("mixed scenario grading digests"));
+        }
+        if digest_scenarios
+            .insert(&record.grading_digest, &record.scenario_id)
+            .is_some_and(|previous| previous != &record.scenario_id)
+        {
+            return Err(RunError::Evidence(
+                "grading digest reused across scenario identities",
+            ));
+        }
+        if usable(record.outcome) {
+            if !coherent_scored(record) {
+                return Err(RunError::Evidence(
+                    "scored outcome contradicts required check evidence",
+                ));
+            }
+            let mut names: Vec<_> = record.checks.iter().map(|c| &c.name).collect();
+            names.sort();
+            if check_sets
+                .insert(&record.scenario_id, names.clone())
+                .is_some_and(|previous| previous != names)
+            {
+                return Err(RunError::Evidence("mixed usable-trial check inventories"));
+            }
+        }
+        let mut names = std::collections::HashSet::new();
+        for check in &record.checks {
+            if check.name.is_empty() || check.version.is_empty() || !names.insert(&check.name) {
+                return Err(RunError::Evidence("missing or duplicate check identity"));
+            }
+            let identity = (
+                &check.version,
+                check.role,
+                check.required,
+                &check.image_digest,
+                check.tests_run,
+            );
+            if checks
+                .insert((&record.scenario_id, &check.name), identity)
+                .is_some_and(|previous| previous != identity)
+            {
+                return Err(RunError::Evidence(
+                    "mixed check versions or evaluator identities",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn valid_digest(digest: &str) -> bool {
+    digest.len() == 64
+        && digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 /// Overall judgement for one assistant+model pair, ordered from best to worst.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Verdict {
     Pass,
@@ -21,7 +99,8 @@ pub enum Verdict {
     Regression,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MeasureResult {
     pub change: Change,
     pub interval: Option<Interval>,
@@ -30,7 +109,8 @@ pub struct MeasureResult {
 
 /// `to` compared with `from`. Intervals are `to − from` (pass rate, as a
 /// fraction) or `to / from − 1` (relative measures).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Comparison {
     pub from: Variant,
     pub to: Variant,
@@ -39,7 +119,8 @@ pub struct Comparison {
     pub mcnemar_p: Option<f64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PairSummary {
     pub assistant: String,
     pub model: Option<String>,
@@ -50,7 +131,8 @@ pub struct PairSummary {
     pub candidate_vs_none: Comparison,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Counts {
     pub total: usize,
     pub pass: usize,
@@ -59,7 +141,8 @@ pub struct Counts {
     pub contaminated: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Summary {
     pub schema: u32,
     pub run_id: String,
@@ -138,6 +221,17 @@ fn usable(o: Outcome) -> bool {
     matches!(o, Outcome::Pass | Outcome::Fail)
 }
 
+fn coherent_scored(record: &TrialRecord) -> bool {
+    use crate::check::{CheckStatus, Grade, grade};
+    matches!(
+        (record.outcome, grade(&record.checks)),
+        (Outcome::Pass, Grade::Pass) | (Outcome::Fail, Grade::Fail)
+    ) && !record
+        .checks
+        .iter()
+        .any(|check| check.required && check.status == CheckStatus::Unscored)
+}
+
 fn value(r: &TrialRecord, id: MeasureId) -> Option<f64> {
     match id {
         MeasureId::PassRate => Some(if r.outcome == Outcome::Pass { 1.0 } else { 0.0 }),
@@ -162,8 +256,11 @@ pub fn compare(
 }
 
 /// Pairs `from` and `to` trials on (assistant, model, scenario, trial index),
-/// drops pairs where either side is `Error` or `Contaminated`, and classifies
-/// every measure. `weights` maps scenario id to weight (missing means 1).
+/// drops pairs where either side is `Error`, `Contaminated`, or has an unscored
+/// required check, and classifies every measure. Invalid grading identities
+/// produce no usable pairs; call [`validate_grading_identity`] first for an
+/// actionable error (as the production runner does before summarizing).
+/// `weights` maps scenario id to weight (missing means 1).
 pub fn compare_with(
     records: &[TrialRecord],
     weights: &HashMap<String, f64>,
@@ -181,10 +278,14 @@ pub fn compare_with(
             .collect()
     };
     let to_side = side(to);
+    let identity_valid = validate_grading_identity(records).is_ok();
     let pairs: Vec<(&TrialRecord, &TrialRecord)> = side(from)
         .into_iter()
         .filter_map(|(k, a)| to_side.get(&k).map(|b| (a, *b)))
-        .filter(|(a, b)| usable(a.outcome) && usable(b.outcome))
+        // Keep the public comparison API unchanged: invalid identities yield
+        // no comparable evidence; callers needing an error use validation.
+        .filter(|(a, b)| coherent_scored(a) && coherent_scored(b))
+        .filter(|_| identity_valid)
         .collect();
     let n_pairs = pairs.len();
 
@@ -333,8 +434,191 @@ mod tests {
     use crate::assistant::Usage;
     use crate::measure::defaults;
 
+    fn assert_unscored_inventory_never_compares(diagnostic: bool) {
+        for outcome in [Outcome::Pass, Outcome::Fail] {
+            let mut rs = records(1, outcome, outcome);
+            for record in &mut rs {
+                record.checks.clear();
+                if diagnostic {
+                    record.checks.push(crate::check::CheckResult {
+                        name: "diagnostic".into(),
+                        version: "1".into(),
+                        role: crate::check::CheckRole::Diagnostic,
+                        required: false,
+                        status: crate::check::CheckStatus::Pass,
+                        detail: None,
+                        elapsed_ms: 0,
+                        image_digest: None,
+                        tests_run: None,
+                    });
+                }
+                assert_eq!(
+                    crate::check::grade(&record.checks),
+                    crate::check::Grade::Unscored
+                );
+            }
+            assert_eq!(cmp(&rs).n_pairs, 0, "diagnostic={diagnostic}, {outcome:?}");
+            assert!(validate_grading_identity(&rs).is_err());
+        }
+    }
+
+    #[test]
+    fn empty_scored_claims_never_compare() {
+        assert_unscored_inventory_never_compares(false);
+    }
+
+    #[test]
+    fn diagnostic_only_scored_claims_never_compare() {
+        assert_unscored_inventory_never_compares(true);
+    }
+
+    #[test]
+    fn scored_claim_must_agree_with_required_checks() {
+        for outcome in [Outcome::Pass, Outcome::Fail] {
+            let mut rs = records(1, outcome, outcome);
+            for record in &mut rs {
+                record.outcome = if outcome == Outcome::Pass {
+                    Outcome::Fail
+                } else {
+                    Outcome::Pass
+                };
+            }
+            assert_eq!(cmp(&rs).n_pairs, 0);
+            assert!(validate_grading_identity(&rs).is_err());
+        }
+    }
+
+    #[test]
+    fn coherent_scoring_ignores_optional_and_diagnostic_failures() {
+        let mut rs = records(1, Outcome::Pass, Outcome::Pass);
+        for record in &mut rs {
+            let mut optional = record.checks[0].clone();
+            optional.name = "optional".into();
+            optional.required = false;
+            optional.status = crate::check::CheckStatus::Unscored;
+            let mut diagnostic = optional.clone();
+            diagnostic.name = "diagnostic".into();
+            diagnostic.role = crate::check::CheckRole::Diagnostic;
+            diagnostic.status = crate::check::CheckStatus::Fail;
+            record.checks.extend([optional, diagnostic]);
+        }
+        assert!(validate_grading_identity(&rs).is_ok());
+        assert_eq!(cmp(&rs).n_pairs, 1);
+    }
+
+    #[test]
+    fn mixed_check_versions_are_rejected() {
+        let mut rs = records(1, Outcome::Pass, Outcome::Pass);
+        rs[1].checks[0].version = "2".into();
+        assert!(validate_grading_identity(&rs).is_err());
+    }
+
+    #[test]
+    fn mixed_missing_malformed_and_legacy_identities_are_rejected() {
+        for bad in ["", "bad", &"b".repeat(64)] {
+            let mut rs = records(1, Outcome::Pass, Outcome::Pass);
+            rs[1].grading_digest = bad.into();
+            assert!(validate_grading_identity(&rs).is_err(), "{bad}");
+        }
+        let mut rs = records(1, Outcome::Pass, Outcome::Pass);
+        rs[0].schema = 1;
+        assert!(validate_grading_identity(&rs).is_err());
+    }
+
+    #[test]
+    fn renamed_scenario_or_removed_check_cannot_hide_identity_mismatch() {
+        let mut rs = records(1, Outcome::Pass, Outcome::Pass);
+        rs[1].scenario_id = "renamed".into();
+        assert!(validate_grading_identity(&rs).is_err());
+        let mut rs = records(1, Outcome::Pass, Outcome::Pass);
+        rs[0].checks.push(crate::check::CheckResult {
+            name: "required".into(),
+            version: "1".into(),
+            role: crate::check::CheckRole::Functional,
+            required: true,
+            status: crate::check::CheckStatus::Pass,
+            detail: None,
+            elapsed_ms: 0,
+            image_digest: None,
+            tests_run: Some(1),
+        });
+        assert!(validate_grading_identity(&rs).is_err());
+        assert_eq!(cmp(&rs).n_pairs, 0);
+    }
+
+    #[test]
+    fn fail_plus_unscored_is_excluded_even_with_fail_outcome() {
+        let mut rs = records(1, Outcome::Fail, Outcome::Pass);
+        rs[0].checks = vec![crate::check::CheckResult {
+            name: "pending".into(),
+            version: "1".into(),
+            role: crate::check::CheckRole::Functional,
+            required: true,
+            status: crate::check::CheckStatus::Unscored,
+            detail: None,
+            elapsed_ms: 0,
+            image_digest: None,
+            tests_run: None,
+        }];
+        let mut failed = rs[0].checks[0].clone();
+        failed.name = "failed".into();
+        failed.status = crate::check::CheckStatus::Fail;
+        rs[0].checks.push(failed);
+        rs[1].checks = rs[0].checks.clone();
+        for check in &mut rs[1].checks {
+            check.status = crate::check::CheckStatus::Pass;
+        }
+        assert!(validate_grading_identity(&rs).is_err());
+        let c = cmp(&rs);
+        assert_eq!(c.n_pairs, 0);
+        assert_eq!(c.mcnemar_p, None);
+        assert!(c.measures.values().all(|m| m.interval.is_none()));
+        assert_eq!(rs[0].checks[0].status, crate::check::CheckStatus::Unscored);
+        assert_eq!(rs[0].checks[1].status, crate::check::CheckStatus::Fail);
+        rs[0].outcome = Outcome::Error;
+        assert!(validate_grading_identity(&rs).is_ok());
+        assert_eq!(cmp(&rs).n_pairs, 0);
+    }
+
+    #[test]
+    fn asymmetric_usage_stays_absent_and_grading_time_is_not_assistant_time() {
+        let mut rs = records(10, Outcome::Fail, Outcome::Pass);
+        for r in &mut rs {
+            r.grading_elapsed_ms = if r.variant == Variant::Candidate {
+                9999
+            } else {
+                1
+            };
+            if r.variant == Variant::Candidate {
+                r.usage = Usage::default();
+            } else {
+                r.usage.output_tokens = Some(50);
+                r.usage.cost_usd = Some(0.2);
+                r.usage.turns = Some(2);
+            }
+        }
+        let c = cmp(&rs);
+        for id in [
+            MeasureId::InputTokens,
+            MeasureId::OutputTokens,
+            MeasureId::Cost,
+            MeasureId::Effort,
+        ] {
+            assert_eq!(c.measures[&id].change, Change::Absent);
+            assert!(c.measures[&id].interval.is_none());
+        }
+        assert_eq!(c.measures[&MeasureId::Time].change, Change::Same);
+    }
+
     fn rec(scenario: &str, t: u32, variant: Variant, outcome: Outcome, tokens: u64) -> TrialRecord {
+        use sha2::{Digest, Sha256};
         TrialRecord {
+            schema: 2,
+            grading_digest: Sha256::digest(scenario.as_bytes())
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect(),
+            grading_elapsed_ms: 0,
             run_id: "r".into(),
             assistant: "mock".into(),
             model: Some("aware".into()),
@@ -342,7 +626,21 @@ mod tests {
             variant,
             trial_index: t,
             outcome,
-            checks: Vec::new(),
+            checks: vec![crate::check::CheckResult {
+                name: "functional".into(),
+                version: "1".into(),
+                role: crate::check::CheckRole::Functional,
+                required: true,
+                status: match outcome {
+                    Outcome::Pass => crate::check::CheckStatus::Pass,
+                    Outcome::Fail => crate::check::CheckStatus::Fail,
+                    Outcome::Error | Outcome::Contaminated => crate::check::CheckStatus::Unscored,
+                },
+                detail: None,
+                elapsed_ms: 1,
+                image_digest: Some(format!("sha256:{}", "b".repeat(64))),
+                tests_run: Some(1),
+            }],
             usage: Usage {
                 input_tokens: Some(tokens),
                 ..Usage::default()

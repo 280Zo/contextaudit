@@ -2,7 +2,7 @@
 
 use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Resamples used for every reported interval.
 pub const RESAMPLES: usize = 10_000;
@@ -12,7 +12,8 @@ pub const SEED: u64 = 42;
 const CONFIDENCE: f64 = 0.95;
 
 /// A point estimate with a 95% percentile interval.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Interval {
     pub estimate: f64,
     pub low: f64,

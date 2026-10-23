@@ -5,12 +5,14 @@ use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::RunError;
 use crate::measure::MeasureId;
 use crate::trial::TrialRecord;
 use crate::variant::FileEntry;
+
+pub mod compat;
 
 /// Schema version of every artifact file.
 pub const SCHEMA: u32 = 2;
@@ -18,7 +20,8 @@ pub const TRIALS_FILE: &str = "trials.jsonl";
 pub const MANIFEST_FILE: &str = "manifest.json";
 pub const SUMMARY_FILE: &str = "summary.json";
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub schema: u32,
     pub tool_version: String,
@@ -29,28 +32,44 @@ pub struct Manifest {
     pub assistants: Vec<AssistantInfo>,
     pub settings: Settings,
     pub backend: String,
+    pub coverage: crate::qualification::CoverageReport,
+    pub grading: Vec<GradingIdentity>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GradingIdentity {
+    pub scenario_id: String,
+    pub grading_digest: String,
+    pub protocol_schema: u32,
+    pub checker_image: String,
+    pub candidate_image: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PackInfo {
     pub name: String,
     pub version: String,
     pub hash: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Variants {
     pub baseline: VariantInfo,
     pub candidate: VariantInfo,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct VariantInfo {
     pub source: String,
     pub files: Vec<FileEntry>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AssistantInfo {
     pub name: String,
     pub model: Option<String>,
@@ -58,21 +77,14 @@ pub struct AssistantInfo {
     pub digest: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Settings {
     pub trials: u32,
     pub margins: BTreeMap<MeasureId, f64>,
     pub seed: u64,
     pub resamples: usize,
     pub min_pairs: usize,
-}
-
-/// One `trials.jsonl` line: the schema version followed by the record fields.
-#[derive(Serialize)]
-struct TrialLine<'a> {
-    schema: u32,
-    #[serde(flatten)]
-    record: &'a TrialRecord,
 }
 
 /// `trials.jsonl`, appended one line per finished trial.
@@ -107,10 +119,7 @@ impl TrialLog {
 }
 
 fn trial_line(record: &TrialRecord) -> Result<String, serde_json::Error> {
-    serde_json::to_string(&TrialLine {
-        schema: SCHEMA,
-        record,
-    })
+    serde_json::to_string(record)
 }
 
 /// Writes `value` as pretty JSON to `path`, replacing any previous file.
@@ -138,6 +147,9 @@ mod tests {
 
     fn record() -> TrialRecord {
         TrialRecord {
+            schema: SCHEMA,
+            grading_digest: "a".repeat(64),
+            grading_elapsed_ms: 0,
             run_id: "20261022T120000Z-ab12".into(),
             assistant: "mock".into(),
             model: None,

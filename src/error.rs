@@ -219,6 +219,18 @@ pub enum BackendError {
 /// `Backend` error from shutdown) happens before the run folder exists.
 #[derive(Debug, thiserror::Error)]
 pub enum RunError {
+    #[error(
+        "invalid {artifact} evidence at record {record} (0 means envelope): {reason}; check artifact versions and required fields"
+    )]
+    Artifact {
+        artifact: &'static str,
+        record: usize,
+        reason: &'static str,
+    },
+    #[error(
+        "invalid grading evidence: {0}; use consistent supported artifact versions and identities"
+    )]
+    Evidence(&'static str),
     /// Bad combination of command-line values; exits with the usage code.
     #[error("{0}")]
     Usage(String),

@@ -1,0 +1,1 @@
+{"schema":1,"run_id":"sample","assistant":"mock","model":null,"scenario_id":"s","variant":"baseline","trial_index":0,"outcome":"fail","checks":[{"name":"legacy-pattern","passed":false,"required":true,"detail":"matched pattern"}],"usage":{"input_tokens":null,"output_tokens":null,"cost_usd":null,"turns":null},"elapsed_ms":123,"truncated":false,"fingerprints":[],"error":null}

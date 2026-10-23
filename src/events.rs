@@ -25,7 +25,7 @@ pub enum RunEvent {
     },
     TrialFinished {
         index: usize,
-        record: TrialRecord,
+        record: Box<TrialRecord>,
     },
     RunFinished {
         summary: Summary,

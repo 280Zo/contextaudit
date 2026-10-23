@@ -192,6 +192,9 @@ mod tests {
 
     fn record() -> TrialRecord {
         TrialRecord {
+            schema: 2,
+            grading_digest: "a".repeat(64),
+            grading_elapsed_ms: 0,
             run_id: "r".into(),
             assistant: "mock".into(),
             model: Some("aware".into()),
@@ -393,7 +396,7 @@ mod tests {
             },
             RunEvent::TrialFinished {
                 index: 0,
-                record: record(),
+                record: Box::new(record()),
             },
             finished(
                 vec![pair(Verdict::Pass, &["pass_rate better"], Change::Better)],

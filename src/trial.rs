@@ -23,7 +23,11 @@ pub enum Outcome {
 
 /// One scored trial. `error` names what went wrong, never response or prompt text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TrialRecord {
+    pub schema: u32,
+    pub grading_digest: String,
+    pub grading_elapsed_ms: u64,
     pub run_id: String,
     pub assistant: String,
     pub model: Option<String>,
@@ -61,6 +65,9 @@ const STDERR_EXCERPT_BYTES: usize = 200;
 pub async fn run_trial(ctx: &TrialContext<'_>) -> TrialRecord {
     let assistant = ctx.assistant;
     let mut record = TrialRecord {
+        schema: crate::artifacts::SCHEMA,
+        grading_digest: ctx.scenario.grading_digest.clone(),
+        grading_elapsed_ms: 0,
         run_id: ctx.run_id.to_owned(),
         assistant: assistant.name().to_owned(),
         model: assistant.model().map(str::to_owned),

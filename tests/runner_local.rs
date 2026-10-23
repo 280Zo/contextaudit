@@ -81,7 +81,7 @@ fn json(path: &Path) -> serde_json::Value {
 #[tokio::test]
 async fn writes_one_row_per_trial() {
     let fx = Fixture::new();
-    let (result, _) = run_collect(&fx.args, false).await;
+    let (result, events) = run_collect(&fx.args, false).await;
     let result = result.unwrap();
     assert!(result.complete);
     assert_eq!(result.run_dir.parent().unwrap(), fx.out());
@@ -98,6 +98,35 @@ async fn writes_one_row_per_trial() {
     assert_eq!(manifest["complete"], true);
     assert_eq!(manifest["pack"]["name"], "starter");
     assert_eq!(manifest["backend"], "local");
+    assert_eq!(manifest["grading"], serde_json::json!([]));
+    assert_eq!(manifest["coverage"]["qualified"], 0);
+    assert_eq!(manifest["coverage"]["diagnostic_only"], 5);
+    assert_eq!(
+        manifest["coverage"]["scenarios"].as_array().unwrap().len(),
+        5
+    );
+    let context_yield::artifacts::compat::ReadRun::Current(read) =
+        context_yield::artifacts::compat::read_run(&result.run_dir).unwrap()
+    else {
+        panic!("new run was read as legacy")
+    };
+    assert_eq!(read.trials.len(), 30);
+    for event in events {
+        if let RunEvent::TrialFinished { index, record } = event {
+            let unboxed: &context_yield::trial::TrialRecord = record.as_ref();
+            assert_eq!(unboxed, &read.trials[index]);
+            assert_eq!(record.schema, 2);
+            assert_eq!(record.grading_elapsed_ms, 0);
+            assert_eq!(record.grading_digest.len(), 64);
+            let text = serde_json::to_string(&record).unwrap();
+            assert_eq!(text.matches("\"schema\"").count(), 1);
+            assert_eq!(text, serde_json::to_string(unboxed).unwrap());
+            assert_eq!(
+                serde_json::to_value(&record).unwrap(),
+                serde_json::to_value(&read.trials[index]).unwrap()
+            );
+        }
+    }
     assert_eq!(manifest["settings"]["trials"], 2);
     assert_eq!(manifest["settings"]["seed"], 42);
     assert_eq!(manifest["settings"]["resamples"], 10_000);
