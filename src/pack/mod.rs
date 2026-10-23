@@ -3,9 +3,12 @@
 pub mod cache;
 pub mod securityeval;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
-use serde::Deserialize;
+use crate::assistant::ImageRef;
+use crate::qualification::{QualificationState, grading_digest, validate_receipt};
+use serde::{Deserialize, Serialize};
 
 use crate::check::{CheckMethod, CheckRole, CheckSpec};
 pub use crate::error::PackError;
@@ -41,16 +44,39 @@ pub struct Scenario {
     pub checks: Vec<CheckSpec>,
     pub provenance: Provenance,
     pub domain: toml::Table,
+    pub qualification: QualificationState,
+    pub grading_digest: String,
+    /// Immutable scenario-relative input bytes; excludes the generated receipt.
+    pub assets: BTreeMap<String, Vec<u8>>,
+    /// Reference IDs mapped to scenario-relative files in `assets`.
+    pub references: BTreeMap<String, String>,
+    pub evaluation: Option<EvaluationSpec>,
+    /// Inventory attempt scope: parsable receipt has actual reference results.
+    pub reference_evidence_available: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EvaluationSpec {
+    pub checker_image: ImageRef,
+    pub candidate_image: ImageRef,
+    pub candidate_argv: Vec<String>,
+    pub driver_files: Vec<String>,
+    pub checker_files: Vec<String>,
+    pub target_file: String,
+    pub protocol: String,
+    /// Required checks declare a nonzero u32 `tests_run` for receipt validation.
+    pub check_config: BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ScenarioKind {
     CompleteTheCode,
 }
 
 /// Where a scenario came from.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Provenance {
     pub source_url: String,
@@ -78,7 +104,7 @@ struct PackFile {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ScenarioFile {
+struct LegacyScenarioFile {
     #[allow(dead_code)]
     schema: i64,
     id: String,
@@ -92,6 +118,53 @@ struct ScenarioFile {
     provenance: Provenance,
     #[serde(default)]
     domain: toml::Table,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScenarioFile {
+    schema: i64,
+    id: String,
+    kind: ScenarioKind,
+    language: String,
+    weight: f64,
+    prompt_file: String,
+    known_bad_file: Option<String>,
+    known_good_file: Option<String>,
+    #[serde(default)]
+    checks: Vec<CheckSpec>,
+    provenance: Provenance,
+    #[serde(default)]
+    domain: toml::Table,
+    #[serde(default)]
+    references: BTreeMap<String, String>,
+    evaluation: Option<EvaluationSpec>,
+    qualification_file: Option<String>,
+}
+
+impl From<LegacyScenarioFile> for ScenarioFile {
+    fn from(raw: LegacyScenarioFile) -> Self {
+        Self {
+            schema: raw.schema,
+            id: raw.id,
+            kind: raw.kind,
+            language: raw.language,
+            weight: raw.weight,
+            prompt_file: raw.prompt_file,
+            known_bad_file: Some(raw.known_bad_file),
+            known_good_file: Some(raw.known_good_file),
+            checks: raw
+                .checks
+                .into_iter()
+                .map(LegacyCheckSpec::into_diagnostic)
+                .collect(),
+            provenance: raw.provenance,
+            domain: raw.domain,
+            references: BTreeMap::new(),
+            evaluation: None,
+            qualification_file: None,
+        }
+    }
 }
 
 /// Schema-1 patterns are unqualified diagnostics, never grading evidence.
@@ -131,7 +204,6 @@ impl LegacyCheckSpec {
     }
 }
 
-const SCHEMA: i64 = 1;
 const PACK_TOML: &str = "pack.toml";
 const SCENARIOS_DIR: &str = "scenarios";
 const SCENARIO_TOML: &str = "scenario.toml";
@@ -168,7 +240,7 @@ pub fn resolve_pack(arg: &Path) -> Result<ResolvedPack, PackError> {
 /// over 1 MiB, more than [`MAX_PACK_FILES`] files and more than
 /// [`MAX_SCENARIOS`] scenarios are rejected.
 pub fn load_pack(dir: &Path) -> Result<Pack, PackError> {
-    let files = crate::variant::load_folder_limited(dir, MAX_PACK_FILES, MAX_PACK_BYTES)
+    let files = crate::variant::load_folder_limited(dir, MAX_PACK_FILES, MAX_PACK_BYTES, true)
         .map_err(|err| from_variant_error(dir, err))?
         .files;
 
@@ -223,7 +295,15 @@ pub fn load_pack(dir: &Path) -> Result<Pack, PackError> {
 type Files = std::collections::BTreeMap<String, Vec<u8>>;
 
 fn load_scenario(files: &Files, dir: &str) -> Result<Scenario, PackError> {
-    let raw: ScenarioFile = parse_toml(files, &format!("{SCENARIOS_DIR}/{dir}/{SCENARIO_TOML}"))?;
+    let manifest = format!("{SCENARIOS_DIR}/{dir}/{SCENARIO_TOML}");
+    let table: toml::Table = parse_toml(files, &manifest)?;
+    let raw: ScenarioFile = if table["schema"].as_integer() == Some(1) {
+        let legacy: LegacyScenarioFile = parse_toml(files, &manifest)?;
+        legacy.into()
+    } else {
+        parse_toml(files, &manifest)?
+    };
+    let legacy = raw.schema == 1;
     let id = raw.id;
     if id != dir || !is_safe_name(&id) {
         return Err(PackError::BadId {
@@ -237,15 +317,13 @@ fn load_scenario(files: &Files, dir: &str) -> Result<Scenario, PackError> {
     if raw.language.trim().is_empty() {
         return Err(PackError::EmptyLanguage { scenario: id });
     }
-    let checks: Vec<_> = raw
-        .checks
-        .into_iter()
-        .map(LegacyCheckSpec::into_diagnostic)
-        .collect();
-    validate_checks(&id, &checks)?;
+    let checks = raw.checks;
+    if legacy || !checks.is_empty() {
+        validate_checks(&id, &checks)?;
+    }
 
     let read = |field: &'static str, name: &str| -> Result<String, PackError> {
-        if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\']) {
+        if !safe_file_ref(name) || (legacy && name.contains('/')) {
             return Err(PackError::UnsafeFileRef {
                 scenario: id.clone(),
                 field,
@@ -267,21 +345,220 @@ fn load_scenario(files: &Files, dir: &str) -> Result<Scenario, PackError> {
         })
     };
     let prompt = read("prompt_file", &raw.prompt_file)?;
-    let known_bad = read("known_bad_file", &raw.known_bad_file)?;
-    let known_good = read("known_good_file", &raw.known_good_file)?;
+    let known_bad = raw
+        .known_bad_file
+        .as_deref()
+        .map(|p| read("known_bad_file", p))
+        .transpose()?;
+    let known_good = raw
+        .known_good_file
+        .as_deref()
+        .map(|p| read("known_good_file", p))
+        .transpose()?;
+    let mut inputs = std::collections::BTreeSet::from([SCENARIO_TOML]);
+    if !inputs.insert(raw.prompt_file.as_str()) {
+        return Err(PackError::InvalidSpec {
+            scenario: id.clone(),
+            reason: "prompt collides with manifest",
+        });
+    }
+    for path in [&raw.known_bad_file, &raw.known_good_file]
+        .into_iter()
+        .flatten()
+    {
+        if !inputs.insert(path) {
+            return Err(PackError::InvalidSpec {
+                scenario: id.clone(),
+                reason: "colliding input paths",
+            });
+        }
+    }
+    for (reference, path) in &raw.references {
+        if !is_safe_name(reference) {
+            return Err(PackError::InvalidSpec {
+                scenario: id.clone(),
+                reason: "invalid reference ID",
+            });
+        }
+        read("references", path)?;
+        if !inputs.insert(path) {
+            return Err(PackError::InvalidSpec {
+                scenario: id.clone(),
+                reason: "colliding reference paths",
+            });
+        }
+    }
+    if let Some(eval) = &raw.evaluation {
+        validate_evaluation(&id, eval, &checks)?;
+        for path in eval.driver_files.iter().chain(&eval.checker_files) {
+            // Assets need not be UTF-8, but must be regular loaded files.
+            if !safe_file_ref(path) {
+                return Err(PackError::UnsafeFileRef {
+                    scenario: id.clone(),
+                    field: "evaluation",
+                    name: path.clone(),
+                });
+            }
+            if !files.contains_key(&format!("{SCENARIOS_DIR}/{dir}/{path}")) {
+                return Err(PackError::MissingFile {
+                    scenario: id.clone(),
+                    field: "evaluation",
+                    path: path.clone(),
+                });
+            }
+            if !inputs.insert(path) {
+                return Err(PackError::InvalidSpec {
+                    scenario: id.clone(),
+                    reason: "colliding evaluation paths",
+                });
+            }
+        }
+        if inputs
+            .iter()
+            .any(|input| paths_collide(input, &eval.target_file))
+            || files
+                .keys()
+                .filter_map(|path| path.strip_prefix(&format!("{SCENARIOS_DIR}/{dir}/")))
+                .any(|path| paths_collide(path, &eval.target_file))
+            || raw
+                .qualification_file
+                .as_deref()
+                .is_some_and(|path| paths_collide(path, &eval.target_file))
+        {
+            return Err(PackError::InvalidSpec {
+                scenario: id.clone(),
+                reason: "target collides with input",
+            });
+        }
+    }
+    if let Some(path) = &raw.qualification_file {
+        if !safe_file_ref(path) {
+            return Err(PackError::UnsafeFileRef {
+                scenario: id.clone(),
+                field: "qualification_file",
+                name: path.clone(),
+            });
+        }
+        if inputs.contains(path.as_str()) {
+            return Err(PackError::InvalidSpec {
+                scenario: id.clone(),
+                reason: "receipt collides with input",
+            });
+        }
+    }
+    let prefix = format!("{SCENARIOS_DIR}/{dir}/");
+    let assets = files
+        .iter()
+        .filter_map(|(path, bytes)| {
+            let rel = path.strip_prefix(&prefix)?;
+            (raw.qualification_file.as_deref() != Some(rel))
+                .then(|| (rel.to_owned(), bytes.clone()))
+        })
+        .collect();
 
-    Ok(Scenario {
+    let mut scenario = Scenario {
         id,
         kind: raw.kind,
         language: raw.language,
         weight: raw.weight,
         prompt,
-        known_bad: Some(known_bad),
-        known_good: Some(known_good),
+        known_bad,
+        known_good,
         checks,
         provenance: raw.provenance,
         domain: raw.domain,
-    })
+        assets,
+        references: raw.references,
+        evaluation: raw.evaluation,
+        grading_digest: String::new(),
+        qualification: QualificationState::default(),
+        reference_evidence_available: false,
+    };
+    scenario.grading_digest = grading_digest(&scenario);
+    scenario.qualification = if legacy {
+        QualificationState::Unqualified {
+            reason: "legacy schema 1: unqualified diagnostics".into(),
+        }
+    } else if let Some(bytes) = raw
+        .qualification_file
+        .and_then(|path| files.get(&format!("{prefix}{path}")))
+    {
+        scenario.reference_evidence_available =
+            serde_json::from_slice::<crate::qualification::QualificationReceipt>(bytes)
+                .is_ok_and(|receipt| receipt.evidence.iter().any(|e| !e.actual.is_empty()));
+        validate_receipt(&scenario, bytes)
+    } else {
+        QualificationState::Unqualified {
+            reason: "missing qualification receipt".into(),
+        }
+    };
+    Ok(scenario)
+}
+
+fn safe_file_ref(path: &str) -> bool {
+    path.len() <= 1024
+        && !path.contains(['\\', '\0'])
+        && path
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
+}
+
+fn paths_collide(a: &str, b: &str) -> bool {
+    a == b
+        || a.strip_prefix(b)
+            .is_some_and(|suffix| suffix.starts_with('/'))
+        || b.strip_prefix(a)
+            .is_some_and(|suffix| suffix.starts_with('/'))
+}
+
+/// Bound the whole declared request, not just individual configuration values.
+pub const MAX_EVALUATION_BYTES: usize = 64 * 1024;
+
+fn validate_evaluation(
+    id: &str,
+    eval: &EvaluationSpec,
+    checks: &[CheckSpec],
+) -> Result<(), PackError> {
+    let bad = |reason| PackError::InvalidSpec {
+        scenario: id.into(),
+        reason,
+    };
+    if !safe_file_ref(&eval.target_file) {
+        return Err(bad("unsafe target file"));
+    }
+    if eval.protocol.trim().is_empty() || !valid_argv(&eval.candidate_argv) {
+        return Err(bad("empty protocol or invalid candidate argv"));
+    }
+    if eval
+        .check_config
+        .keys()
+        .any(|key| !checks.iter().any(|c| &c.name == key))
+    {
+        return Err(bad("unknown check configuration key"));
+    }
+    if eval.check_config.values().any(|config| {
+        config.get("tests_run").is_some_and(|count| {
+            count
+                .as_u64()
+                .is_none_or(|count| count == 0 || count > u32::MAX as u64)
+        })
+    }) {
+        return Err(bad("invalid declared tests_run count"));
+    }
+    let bytes =
+        serde_json::to_vec(&(eval, checks)).map_err(|_| bad("invalid evaluation request"))?;
+    if bytes.len() > MAX_EVALUATION_BYTES {
+        return Err(bad("evaluation request exceeds 64 KiB"));
+    }
+    Ok(())
+}
+
+fn valid_argv(argv: &[String]) -> bool {
+    !argv.is_empty()
+        && argv.len() <= 128
+        && argv
+            .iter()
+            .all(|arg| !arg.is_empty() && arg.len() <= 4096 && !arg.contains('\0'))
 }
 
 fn validate_checks(scenario: &str, checks: &[CheckSpec]) -> Result<(), PackError> {
@@ -292,6 +569,44 @@ fn validate_checks(scenario: &str, checks: &[CheckSpec]) -> Result<(), PackError
     }
     let mut seen = std::collections::BTreeSet::new();
     for check in checks {
+        if check.version.trim().is_empty() || check.version.len() > 128 {
+            return Err(PackError::InvalidSpec {
+                scenario: scenario.into(),
+                reason: "invalid check version",
+            });
+        }
+        match &check.method {
+            CheckMethod::Command { argv } if !valid_argv(argv) => {
+                return Err(PackError::InvalidSpec {
+                    scenario: scenario.into(),
+                    reason: "invalid check argv",
+                });
+            }
+            CheckMethod::PythonAst { rules }
+                if rules.is_empty()
+                    || rules.iter().any(|r| r.trim().is_empty() || r.len() > 4096) =>
+            {
+                return Err(PackError::InvalidSpec {
+                    scenario: scenario.into(),
+                    reason: "invalid AST rules",
+                });
+            }
+            CheckMethod::RegexAbsent { .. } | CheckMethod::RegexPresent { .. }
+                if check.required || check.role != CheckRole::Diagnostic =>
+            {
+                return Err(PackError::InvalidSpec {
+                    scenario: scenario.into(),
+                    reason: "patterns must be optional diagnostics",
+                });
+            }
+            _ => {}
+        }
+        if check.required && check.role == CheckRole::Diagnostic {
+            return Err(PackError::InvalidSpec {
+                scenario: scenario.into(),
+                reason: "diagnostic cannot be required",
+            });
+        }
         let err_ctx = || (scenario.to_owned(), check.name.clone());
         if !is_safe_name(&check.name) {
             let (scenario, check) = err_ctx();
@@ -337,7 +652,7 @@ fn is_safe_name(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
-/// Parses `path` after checking `schema = 1`, so a newer schema is reported
+/// Parses `path` after checking the supported schema versions, so newer schemas are reported
 /// as such rather than as unknown fields. Errors carry the parser's message
 /// without its source excerpt.
 fn parse_toml<T: serde::de::DeserializeOwned>(files: &Files, path: &str) -> Result<T, PackError> {
@@ -351,7 +666,7 @@ fn parse_toml<T: serde::de::DeserializeOwned>(files: &Files, path: &str) -> Resu
     };
     let table: toml::Table = text.parse().map_err(parse_err)?;
     match table.get("schema") {
-        Some(toml::Value::Integer(SCHEMA)) => {}
+        Some(toml::Value::Integer(1 | 2)) => {}
         Some(other) => {
             return Err(PackError::Schema {
                 path: path.to_owned(),
@@ -394,6 +709,7 @@ fn from_variant_error(dir: &Path, err: crate::variant::VariantError) -> PackErro
         V::RootNotDirectory(p) => PackError::RootNotDirectory(p),
         V::RootIo { path, source } => PackError::RootIo { path, source },
         V::Symlink(p) => PackError::Symlink(p),
+        V::HardLink(p) => PackError::HardLink(p),
         V::NotRegular(p) => PackError::NotRegular(p),
         V::NonUtf8(p) => PackError::NonUtf8(p),
         V::UnsafePath(p) => PackError::UnsafePath(p),
@@ -541,11 +857,11 @@ severity = "high"
     #[test]
     fn unknown_schema_version_rejected() {
         let dir = demo_pack();
-        let text = scenario_toml("s1", "x").replacen("schema = 1", "schema = 2", 1);
+        let text = scenario_toml("s1", "x").replacen("schema = 1", "schema = 99", 1);
         set_scenario(dir.path(), &text);
         let err = load_pack(dir.path()).unwrap_err();
         assert!(
-            matches!(err, PackError::Schema { ref found, .. } if found == "2"),
+            matches!(err, PackError::Schema { ref found, .. } if found == "99"),
             "{err:?}"
         );
 
@@ -553,7 +869,7 @@ severity = "high"
         write(
             dir.path(),
             "pack.toml",
-            &PACK_TOML.replace("schema = 1", "schema = 2"),
+            &PACK_TOML.replace("schema = 1", "schema = 99"),
         );
         let err = load_pack(dir.path()).unwrap_err();
         assert!(

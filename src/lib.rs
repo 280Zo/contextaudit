@@ -10,6 +10,7 @@ pub mod error;
 pub mod events;
 pub mod measure;
 pub mod pack;
+pub mod qualification;
 pub mod render;
 pub mod runner;
 pub mod stats;

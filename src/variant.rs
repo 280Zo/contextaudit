@@ -47,7 +47,7 @@ pub struct FileEntry {
 /// folders with more than [`MAX_FILES`] files are rejected. Errors name the
 /// offending path relative to `root`.
 pub fn load_folder(root: &Path) -> Result<VariantFiles, VariantError> {
-    load_folder_limited(root, MAX_FILES, u64::MAX)
+    load_folder_limited(root, MAX_FILES, u64::MAX, false)
 }
 
 /// [`load_folder`] with caller-chosen limits on file count and total bytes.
@@ -55,6 +55,7 @@ pub(crate) fn load_folder_limited(
     root: &Path,
     max_files: usize,
     max_total_bytes: u64,
+    reject_hard_links: bool,
 ) -> Result<VariantFiles, VariantError> {
     let root_meta = fs::symlink_metadata(root).map_err(|source| VariantError::RootIo {
         path: root.display().to_string(),
@@ -99,7 +100,7 @@ pub(crate) fn load_folder_limited(
                 if files.len() >= max_files {
                     return Err(VariantError::TooManyFiles { path: key });
                 }
-                let contents = read_bounded(&path, &key, &meta)?;
+                let contents = read_bounded(&path, &key, &meta, reject_hard_links)?;
                 total_bytes = total_bytes.saturating_add(contents.len() as u64);
                 if total_bytes > max_total_bytes {
                     return Err(VariantError::TotalTooLarge { path: key });
@@ -115,7 +116,12 @@ pub(crate) fn load_folder_limited(
     Ok(VariantFiles { files })
 }
 
-fn read_bounded(path: &Path, key: &str, meta: &fs::Metadata) -> Result<Vec<u8>, VariantError> {
+fn read_bounded(
+    path: &Path,
+    key: &str,
+    meta: &fs::Metadata,
+    reject_hard_links: bool,
+) -> Result<Vec<u8>, VariantError> {
     if meta.len() > MAX_FILE_BYTES {
         return Err(VariantError::TooLarge {
             path: key.to_string(),
@@ -124,6 +130,15 @@ fn read_bounded(path: &Path, key: &str, meta: &fs::Metadata) -> Result<Vec<u8>, 
     }
     let file = fs::File::open(path).map_err(|source| io_error(key, source))?;
     let opened = file.metadata().map_err(|source| io_error(key, source))?;
+    #[cfg(unix)]
+    if reject_hard_links {
+        use std::os::unix::fs::MetadataExt;
+        if meta.nlink() != 1 || opened.nlink() != 1 {
+            return Err(VariantError::HardLink(key.to_string()));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = reject_hard_links;
     if !opened.file_type().is_file() || !same_file(meta, &opened) {
         return Err(VariantError::Changed {
             path: key.to_string(),

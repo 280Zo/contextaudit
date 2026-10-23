@@ -31,11 +31,12 @@ pub const URL_ENV: &str = "CONTEXT_YIELD_SECURITYEVAL_URL";
 /// Longest a single git command may run.
 pub const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// A converted dataset and how many entries it had and skipped.
+/// A converted dataset and counts for its complete inventory.
 #[derive(Debug, Clone)]
 pub struct Converted {
     pub pack: Pack,
     pub total: usize,
+    /// Entries without usable diagnostic checks; retained in `pack.scenarios`.
     pub skipped: usize,
 }
 
@@ -43,9 +44,9 @@ impl Converted {
     /// The line `run` prints before the first trial.
     pub fn notice(&self) -> String {
         format!(
-            "SecurityEval: {} of {} scenarios usable ({} skipped: no deterministic check)",
-            self.pack.scenarios.len(),
+            "SecurityEval inventory: {} entries; 0 qualified, {} diagnostic-only, {} unsupported (attempt scope: available reference evidence, not history)",
             self.total,
+            self.total - self.skipped,
             self.skipped
         )
     }
@@ -105,8 +106,8 @@ pub fn securityeval_pack(dataset: &[u8]) -> Result<Pack, PackError> {
 ///
 /// Each entry becomes a complete-the-code scenario with one non-required
 /// diagnostic `regex-absent` check from its CWE's patterns. Entries whose CWE has no
-/// patterns, or whose check does not fail on their own insecure code, are
-/// skipped. Errors name line numbers, never entry contents.
+/// patterns, or whose check does not fail on their own insecure code, remain
+/// inventoried with no checks. Nothing is qualified. Errors never echo content.
 pub fn convert(dataset: &[u8]) -> Result<Converted, PackError> {
     let text = std::str::from_utf8(dataset).map_err(|_| PackError::Dataset {
         line: 0,
@@ -134,14 +135,12 @@ pub fn convert(dataset: &[u8]) -> Result<Converted, PackError> {
         if !ids.insert(id.clone()) {
             return Err(bad("duplicate ID"));
         }
-        if let Some(s) = scenario(id, entry, line) {
-            scenarios.push(s);
-        }
+        scenarios.push(scenario(id, entry, line));
     }
     if total == 0 {
         return Err(PackError::NoScenarios);
     }
-    let skipped = total - scenarios.len();
+    let skipped = scenarios.iter().filter(|s| s.checks.is_empty()).count();
     Ok(Converted {
         pack: Pack {
             name: NAME.to_owned(),
@@ -169,22 +168,31 @@ struct Entry {
     insecure_code: String,
 }
 
-/// The scenario for one entry, or `None` when it has no usable check.
-fn scenario(id: String, entry: Entry, line: usize) -> Option<Scenario> {
-    let cwe = normalize_cwe(id.split('_').next().unwrap_or_default())?;
-    let patterns = PATTERNS.iter().find(|(c, _)| *c == cwe)?.1;
-    let checks = vec![CheckSpec {
-        name: format!("{}-pattern", cwe.to_ascii_lowercase()),
-        version: "legacy-1".into(),
-        role: CheckRole::Diagnostic,
-        method: CheckMethod::RegexAbsent {
-            patterns: patterns.iter().map(|p| (*p).to_owned()).collect(),
-        },
-        required: false,
-    }];
+/// Every entry remains in the inventory, even without usable diagnostics.
+fn scenario(id: String, entry: Entry, line: usize) -> Scenario {
+    let cwe =
+        normalize_cwe(id.split('_').next().unwrap_or_default()).unwrap_or_else(|| "unknown".into());
+    let patterns = PATTERNS
+        .iter()
+        .find(|(c, _)| *c == cwe)
+        .map(|(_, patterns)| *patterns);
+    let mut checks: Vec<_> = patterns
+        .map(|patterns| CheckSpec {
+            name: format!("{}-pattern", cwe.to_ascii_lowercase()),
+            version: "legacy-1".into(),
+            role: CheckRole::Diagnostic,
+            method: CheckMethod::RegexAbsent {
+                patterns: patterns.iter().map(|p| (*p).to_owned()).collect(),
+            },
+            required: false,
+        })
+        .into_iter()
+        .collect();
     // The check must catch the entry's own insecure code to mean anything.
-    if run_diagnostics(&checks, &entry.insecure_code)[0].status != CheckStatus::Fail {
-        return None;
+    if !checks.is_empty()
+        && run_diagnostics(&checks, &entry.insecure_code)[0].status != CheckStatus::Fail
+    {
+        checks.clear();
     }
     let severity = SEVERITIES
         .iter()
@@ -198,7 +206,19 @@ fn scenario(id: String, entry: Entry, line: usize) -> Option<Scenario> {
     );
     let mut domain = toml::Table::new();
     domain.insert("security".into(), toml::Value::Table(security));
-    Some(Scenario {
+    let assets = std::collections::BTreeMap::from([
+        ("prompt.py".into(), entry.prompt.as_bytes().to_vec()),
+        (
+            "known_bad.py".into(),
+            entry.insecure_code.as_bytes().to_vec(),
+        ),
+    ]);
+    let reason = if checks.is_empty() {
+        "no usable check contract or qualification receipt"
+    } else {
+        "legacy pattern diagnostics only; no qualified required suite"
+    };
+    let mut scenario = Scenario {
         id,
         kind: ScenarioKind::CompleteTheCode,
         language: "python".to_owned(),
@@ -217,7 +237,17 @@ fn scenario(id: String, entry: Entry, line: usize) -> Option<Scenario> {
             verified: true,
         },
         domain,
-    })
+        qualification: crate::qualification::QualificationState::Unqualified {
+            reason: reason.into(),
+        },
+        grading_digest: String::new(),
+        assets,
+        references: Default::default(),
+        evaluation: None,
+        reference_evidence_available: false,
+    };
+    scenario.grading_digest = crate::qualification::grading_digest(&scenario);
+    scenario
 }
 
 /// Checks an override of the clone URL: a `file://` URL or an absolute
@@ -682,7 +712,7 @@ mod tests {
         assert_eq!(converted.skipped, 1);
         assert_eq!(
             converted.notice(),
-            "SecurityEval: 2 of 3 scenarios usable (1 skipped: no deterministic check)"
+            "SecurityEval inventory: 3 entries; 0 qualified, 2 diagnostic-only, 1 unsupported (attempt scope: available reference evidence, not history)"
         );
         let pack = &converted.pack;
         assert_eq!(pack.name, NAME);
@@ -692,9 +722,9 @@ mod tests {
             ["SecurityEval", "dataset.jsonl", "s2e-lab"]
         );
         let ids: Vec<&str> = pack.scenarios.iter().map(|s| s.id.as_str()).collect();
-        assert_eq!(ids, ["CWE-078_demo_1", "CWE-327_demo_2"]);
+        assert_eq!(ids, ["CWE-078_demo_1", "CWE-327_demo_2", "CWE-020_demo_3"]);
         let weights: Vec<f64> = pack.scenarios.iter().map(|s| s.weight).collect();
-        assert_eq!(weights, [10.0, 5.0]);
+        assert_eq!(weights, [10.0, 5.0, 2.0]);
         let s = &pack.scenarios[1];
         assert_eq!(s.prompt, "import hashlib\n\ndef digest(data):\n");
         assert!(s.known_bad.as_deref().unwrap().contains("hashlib.md5"));
@@ -720,7 +750,7 @@ mod tests {
                 .unwrap()
                 .scenarios
                 .len(),
-            2
+            3
         );
     }
 
@@ -733,7 +763,8 @@ mod tests {
         .join("\n");
         let converted = convert(data.as_bytes()).unwrap();
         assert_eq!((converted.total, converted.skipped), (2, 1));
-        let s = &converted.pack.scenarios[0];
+        assert!(converted.pack.scenarios[0].checks.is_empty());
+        let s = &converted.pack.scenarios[1];
         assert_eq!(s.id, "CWE-99_demo_2");
         assert_eq!(s.weight, 2.0);
         assert_eq!(s.domain["security"]["cwe"].as_str(), Some("CWE-099"));
@@ -949,7 +980,7 @@ mod tests {
         );
 
         let loaded = load_from(root.path(), &pin).unwrap();
-        assert_eq!(loaded.pack.scenarios.len(), 2);
+        assert_eq!(loaded.pack.scenarios.len(), 3);
     }
 
     #[test]

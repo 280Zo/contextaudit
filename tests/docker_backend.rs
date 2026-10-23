@@ -36,6 +36,12 @@ fn scenario() -> Scenario {
         checks: Vec::new(),
         provenance: Provenance::default(),
         domain: toml::Table::new(),
+        qualification: Default::default(),
+        grading_digest: String::new(),
+        assets: Default::default(),
+        references: Default::default(),
+        evaluation: None,
+        reference_evidence_available: false,
     }
 }
 

@@ -245,6 +245,12 @@ mod tests {
             }],
             provenance: crate::pack::Provenance::default(),
             domain: toml::Table::new(),
+            qualification: Default::default(),
+            grading_digest: String::new(),
+            assets: Default::default(),
+            references: Default::default(),
+            evaluation: None,
+            reference_evidence_available: false,
         }
     }
 

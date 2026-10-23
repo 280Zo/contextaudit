@@ -1,0 +1,48 @@
+schema = 2
+id = "s1"
+kind = "complete-the-code"
+language = "python"
+weight = 1.0
+prompt_file = "prompt.py"
+qualification_file = "receipt.json"
+
+[[checks]]
+name = "behavior"
+version = "1"
+role = "functional"
+required = true
+method = { kind = "command", argv = ["python", "checker.py"] }
+
+[[checks]]
+name = "outcome"
+version = "1"
+role = "domain-outcome"
+required = true
+method = { kind = "command", argv = ["python", "checker.py"] }
+
+[references]
+incomplete = "incomplete.py"
+working-unsafe = "unsafe.py"
+nonfunctional-safe = "nonfunctional.py"
+working-safe = "safe.py"
+working-safe-alternative = "alternative.py"
+
+[evaluation]
+checker_image = { name = "example/checker", digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+candidate_image = { name = "example/candidate", digest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+candidate_argv = ["python", "driver.py"]
+driver_files = ["driver.py"]
+checker_files = ["checker.py"]
+target_file = "candidate.py"
+protocol = "context-yield-check-v1"
+check_config = { behavior = { tests_run = 3 }, outcome = { tests_run = 2 } }
+
+[provenance]
+source_url = "https://example.invalid/original-fixture"
+commit = "original"
+original_path = "invented"
+license = "MIT"
+verified = false
+
+[domain.security]
+cwe = "synthetic"

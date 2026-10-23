@@ -8,10 +8,88 @@ use crate::error::AssistantError;
 use crate::pack::{Pack, Scenario};
 
 /// A container image pinned by digest.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "ImageRefFields", deny_unknown_fields)]
 pub struct ImageRef {
     pub name: String,
     pub digest: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImageRefFields {
+    name: String,
+    digest: String,
+}
+
+impl TryFrom<ImageRefFields> for ImageRef {
+    type Error = &'static str;
+
+    fn try_from(raw: ImageRefFields) -> Result<Self, Self::Error> {
+        let image = Self {
+            name: raw.name,
+            digest: raw.digest,
+        };
+        if image.name.is_empty()
+            || image.name.len() > 255
+            || image.name.starts_with(['-', '/', ':'])
+            || image.name.ends_with(['/', ':'])
+            || !image
+                .name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-/:".contains(&b))
+        {
+            return Err("invalid image name");
+        }
+        // A conservative Docker repository/tag grammar. Registry ports are
+        // permitted only in the first component; tags only in the last.
+        let parts: Vec<_> = image.name.split('/').collect();
+        for (index, part) in parts.iter().enumerate() {
+            if part.is_empty()
+                || !part.as_bytes()[0].is_ascii_alphanumeric()
+                || !part.as_bytes()[part.len() - 1].is_ascii_alphanumeric()
+                || part.contains("..")
+            {
+                return Err("invalid image repository component");
+            }
+            if let Some((base, suffix)) = part.split_once(':')
+                && (base.is_empty()
+                    || suffix.is_empty()
+                    || suffix.contains(':')
+                    || (index != parts.len() - 1
+                        && !(index == 0 && suffix.bytes().all(|b| b.is_ascii_digit()))))
+            {
+                return Err("invalid image registry port or tag");
+            }
+        }
+        image
+            .pinned_reference()
+            .map_err(|_| "invalid image digest")?;
+        Ok(image)
+    }
+}
+
+impl ImageRef {
+    /// Exact Docker identity, retaining the shared digest validation.
+    pub fn pinned_reference(&self) -> Result<String, crate::error::BackendError> {
+        let invalid =
+            || crate::error::BackendError::InvalidImage(format!("{}@{}", self.name, self.digest));
+        let hex = self
+            .digest
+            .strip_prefix("sha256:")
+            .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+            .ok_or_else(invalid)?;
+        let name = self.name.split('@').next().unwrap_or_default();
+        let slash = name.rfind('/');
+        let repo = match name.rfind(':') {
+            Some(colon) if slash.is_none_or(|s| colon > s) => &name[..colon],
+            _ => name,
+        };
+        if repo.is_empty() || repo.ends_with('/') {
+            return Err(invalid());
+        }
+        Ok(format!("{repo}@sha256:{hex}"))
+    }
 }
 
 /// A file placed in the trial work folder before the assistant runs.

@@ -472,22 +472,7 @@ async fn remove(docker: &Docker, id: &str) -> Result<(), BackendError> {
 
 /// `name@sha256:<hex>`, dropping any tag from the name so the digest decides.
 fn image_ref(image: &ImageRef) -> Result<String, BackendError> {
-    let invalid = || BackendError::InvalidImage(format!("{}@{}", image.name, image.digest));
-    let hex = image
-        .digest
-        .strip_prefix("sha256:")
-        .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
-        .ok_or_else(invalid)?;
-    let name = image.name.split('@').next().unwrap_or_default();
-    let slash = name.rfind('/');
-    let repo = match name.rfind(':') {
-        Some(colon) if slash.is_none_or(|s| colon > s) => &name[..colon],
-        _ => name,
-    };
-    if repo.is_empty() || repo.ends_with('/') {
-        return Err(invalid());
-    }
-    Ok(format!("{repo}@sha256:{hex}"))
+    image.pinned_reference()
 }
 
 /// A tar archive, extracted at `/`, holding `work/` and every staged file

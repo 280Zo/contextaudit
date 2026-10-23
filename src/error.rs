@@ -59,6 +59,8 @@ pub enum PackError {
     },
     #[error("pack file {0:?} is a symlink; symlinks are not allowed")]
     Symlink(String),
+    #[error("pack file {0:?} is hard-linked; hard links are not allowed")]
+    HardLink(String),
     #[error("pack entry {0:?} is not a regular file or directory")]
     NotRegular(String),
     #[error("pack path {0:?} is not valid UTF-8")]
@@ -87,8 +89,19 @@ pub enum PackError {
     NotUtf8(String),
     #[error("pack file {path:?} is invalid: {message}")]
     Parse { path: String, message: String },
-    #[error("pack file {path:?} has schema {found}; supported schema is 1")]
+    #[error("pack file {path:?} has schema {found}; supported schemas are 1 and 2")]
     Schema { path: String, found: String },
+    #[error(
+        "no qualified scenarios (inventory scope: available reference evidence, not historical attempts)"
+    )]
+    NoQualifiedScenarios {
+        coverage: crate::qualification::CoverageReport,
+    },
+    #[error("scenario {scenario:?}: invalid specification ({reason})")]
+    InvalidSpec {
+        scenario: String,
+        reason: &'static str,
+    },
     #[error("pack {field} must not be empty")]
     EmptyField { field: &'static str },
     #[error("pack has more than 500 scenarios")]
@@ -264,6 +277,8 @@ pub enum VariantError {
     },
     #[error("variant file {0:?} is a symlink; symlinks are not allowed")]
     Symlink(String),
+    #[error("file {0:?} is hard-linked; hard links are not allowed")]
+    HardLink(String),
     #[error("variant entry {0:?} is not a regular file or directory")]
     NotRegular(String),
     #[error("variant path {0:?} is not valid UTF-8")]
