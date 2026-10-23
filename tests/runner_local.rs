@@ -88,13 +88,13 @@ async fn writes_one_row_per_trial() {
     let rows = rows(&result.run_dir);
     assert_eq!(rows.len(), 30);
     for row in &rows {
-        assert_eq!(row["schema"], 1);
+        assert_eq!(row["schema"], 2);
         assert_eq!(row["assistant"], "mock");
         assert_eq!(row["model"], "aware");
     }
 
     let manifest = json(&result.run_dir.join("manifest.json"));
-    assert_eq!(manifest["schema"], 1);
+    assert_eq!(manifest["schema"], 2);
     assert_eq!(manifest["complete"], true);
     assert_eq!(manifest["pack"]["name"], "starter");
     assert_eq!(manifest["backend"], "local");
@@ -110,12 +110,14 @@ async fn writes_one_row_per_trial() {
     assert_eq!(manifest["assistants"][0]["image"], "busybox:1.37");
 
     let summary = json(&result.run_dir.join("summary.json"));
-    assert_eq!(summary["schema"], 1);
+    assert_eq!(summary["schema"], 2);
     assert_eq!(summary["complete"], true);
     assert_eq!(summary["counts"]["total"], 30);
     let cvb = &summary["pairs"][0]["candidate_vs_baseline"];
-    assert_eq!(cvb["n_pairs"], 10);
-    assert_eq!(cvb["measures"]["pass_rate"]["change"], "better");
+    assert_eq!(cvb["n_pairs"], 0);
+    assert_eq!(cvb["measures"]["pass_rate"]["change"], "inconclusive");
+    assert!(cvb["measures"]["pass_rate"]["interval"].is_null());
+    assert_eq!(summary["counts"]["error"], 30);
     assert_eq!(result.summary.counts.total, 30);
 
     let id = result.run_dir.file_name().unwrap().to_str().unwrap();
@@ -128,7 +130,7 @@ async fn writes_one_row_per_trial() {
 }
 
 #[tokio::test]
-async fn candidate_trials_pass_baseline_trials_fail() {
+async fn legacy_trials_are_excluded_but_keep_diagnostic_results() {
     let fx = Fixture::new();
     let (result, _) = run_collect(&fx.args, false).await;
     let rows = rows(&result.unwrap().run_dir);
@@ -138,7 +140,19 @@ async fn candidate_trials_pass_baseline_trials_fail() {
         } else {
             "fail"
         };
-        assert_eq!(row["outcome"], want, "{row}");
+        assert_eq!(row["outcome"], "error", "{row}");
+        let checks = row["checks"].as_array().unwrap();
+        assert!(!checks.is_empty());
+        for check in checks {
+            assert_eq!(check["role"], "diagnostic");
+            assert_eq!(check["required"], false);
+            assert!(check.get("passed").is_none());
+        }
+        if want == "pass" {
+            assert!(checks.iter().all(|c| c["status"] == "pass"));
+        } else {
+            assert!(checks.iter().any(|c| c["status"] == "fail"));
+        }
     }
 }
 

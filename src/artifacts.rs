@@ -13,7 +13,7 @@ use crate::trial::TrialRecord;
 use crate::variant::FileEntry;
 
 /// Schema version of every artifact file.
-pub const SCHEMA: u32 = 1;
+pub const SCHEMA: u32 = 2;
 pub const TRIALS_FILE: &str = "trials.jsonl";
 pub const MANIFEST_FILE: &str = "manifest.json";
 pub const SUMMARY_FILE: &str = "summary.json";
@@ -132,7 +132,7 @@ pub(crate) fn io_err(op: &'static str, path: &Path) -> impl FnOnce(std::io::Erro
 mod tests {
     use super::*;
     use crate::assistant::Usage;
-    use crate::check::CheckResult;
+    use crate::check::{CheckResult, CheckRole, CheckStatus};
     use crate::trial::Outcome;
     use crate::variant::Variant;
 
@@ -147,9 +147,14 @@ mod tests {
             outcome: Outcome::Pass,
             checks: vec![CheckResult {
                 name: "c".into(),
-                passed: true,
+                version: "1".into(),
+                role: CheckRole::Functional,
+                status: CheckStatus::Pass,
                 required: true,
                 detail: None,
+                elapsed_ms: 1,
+                image_digest: Some("sha256:test".into()),
+                tests_run: Some(2),
             }],
             usage: Usage {
                 input_tokens: Some(3),
@@ -169,7 +174,7 @@ mod tests {
         let line = trial_line(&rec).unwrap();
         assert!(!line.contains('\n'));
         let value: serde_json::Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(value["schema"], 1);
+        assert_eq!(value["schema"], 2);
         assert_eq!(value["variant"], "candidate");
         assert_eq!(value["outcome"], "pass");
         assert!(value["model"].is_null());

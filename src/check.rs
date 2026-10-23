@@ -7,22 +7,47 @@ use serde::{Deserialize, Serialize};
 pub const REGEX_SIZE_LIMIT: usize = 1 << 20;
 
 /// One check from a scenario's `[[checks]]` table.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CheckSpec {
     pub name: String,
-    pub kind: CheckKind,
-    pub patterns: Vec<String>,
+    pub version: String,
+    pub role: CheckRole,
     pub required: bool,
+    pub method: CheckMethod,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum CheckKind {
-    /// Passes when no pattern matches.
-    RegexAbsent,
-    /// Passes when at least one pattern matches.
-    RegexPresent,
+pub enum CheckStatus {
+    Pass,
+    Fail,
+    Unscored,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CheckRole {
+    Functional,
+    DomainOutcome,
+    Diagnostic,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum CheckMethod {
+    RegexAbsent { patterns: Vec<String> },
+    RegexPresent { patterns: Vec<String> },
+    Command { argv: Vec<String> },
+    PythonAst { rules: Vec<String> },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Grade {
+    Pass,
+    Fail,
+    Unscored,
 }
 
 /// Outcome of one check. `detail` names patterns, never reply text.
@@ -30,9 +55,14 @@ pub enum CheckKind {
 #[serde(deny_unknown_fields)]
 pub struct CheckResult {
     pub name: String,
-    pub passed: bool,
+    pub version: String,
+    pub role: CheckRole,
     pub required: bool,
+    pub status: CheckStatus,
     pub detail: Option<String>,
+    pub elapsed_ms: u64,
+    pub image_digest: Option<String>,
+    pub tests_run: Option<u32>,
 }
 
 /// Compiles a check pattern with the crate-wide size limit.
@@ -42,41 +72,74 @@ pub(crate) fn compile(pattern: &str) -> Result<Regex, regex::Error> {
         .build()
 }
 
-/// Runs every check against `response`.
-pub fn run_checks(specs: &[CheckSpec], response: &str) -> Vec<CheckResult> {
+/// Evaluates diagnostic regexes only, retaining unsupported methods as unscored.
+/// Never executes commands or AST rules on the host.
+pub fn run_diagnostics(specs: &[CheckSpec], response: &str) -> Vec<CheckResult> {
     specs.iter().map(|spec| run_check(spec, response)).collect()
 }
 
 fn run_check(spec: &CheckSpec, response: &str) -> CheckResult {
+    let started = std::time::Instant::now();
+    let mut result = CheckResult {
+        name: spec.name.clone(),
+        version: spec.version.clone(),
+        role: spec.role,
+        required: spec.required,
+        status: CheckStatus::Unscored,
+        detail: None,
+        elapsed_ms: 0,
+        image_digest: None,
+        tests_run: None,
+    };
+    let patterns = match &spec.method {
+        CheckMethod::RegexAbsent { patterns } | CheckMethod::RegexPresent { patterns }
+            if spec.role == CheckRole::Diagnostic && !spec.required =>
+        {
+            patterns
+        }
+        CheckMethod::RegexAbsent { .. } | CheckMethod::RegexPresent { .. } => {
+            result.detail = Some("pattern methods must be non-required diagnostics".into());
+            return result;
+        }
+        CheckMethod::Command { .. } | CheckMethod::PythonAst { .. } => {
+            result.detail =
+                Some("unsupported check method: evaluator execution unavailable".into());
+            return result;
+        }
+    };
+    if patterns.is_empty() {
+        result.detail = Some("no patterns provided".into());
+        return result;
+    }
     let mut matched = None;
-    for pattern in &spec.patterns {
+    for pattern in patterns {
         // The loader rejects invalid patterns, so this only fails for specs
-        // built in code; such a check fails rather than passing silently.
+        // built in code; such a check is unscored, never clean-code success.
         let Ok(re) = compile(pattern) else {
-            return CheckResult {
-                name: spec.name.clone(),
-                passed: false,
-                required: spec.required,
-                detail: Some(format!("invalid pattern `{pattern}`")),
-            };
+            result.detail = Some(format!("invalid pattern `{pattern}`"));
+            return result;
         };
         if matched.is_none() && re.is_match(response) {
             matched = Some(pattern);
         }
     }
-    let (passed, detail) = match (spec.kind, matched) {
-        (CheckKind::RegexAbsent, None) | (CheckKind::RegexPresent, Some(_)) => (true, None),
-        (CheckKind::RegexAbsent, Some(pattern)) => {
-            (false, Some(format!("matched pattern `{pattern}`")))
+    let (status, detail) = match (&spec.method, matched) {
+        (CheckMethod::RegexAbsent { .. }, None) | (CheckMethod::RegexPresent { .. }, Some(_)) => {
+            (CheckStatus::Pass, None)
         }
-        (CheckKind::RegexPresent, None) => (false, Some("no pattern matched".to_owned())),
+        (CheckMethod::RegexAbsent { .. }, Some(pattern)) => (
+            CheckStatus::Fail,
+            Some(format!("matched pattern `{pattern}`")),
+        ),
+        (CheckMethod::RegexPresent { .. }, None) => {
+            (CheckStatus::Fail, Some("no pattern matched".to_owned()))
+        }
+        _ => unreachable!("non-regex methods returned above"),
     };
-    CheckResult {
-        name: spec.name.clone(),
-        passed,
-        required: spec.required,
-        detail,
-    }
+    result.status = status;
+    result.detail = detail;
+    result.elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    result
 }
 
 /// Returns the contents of every fenced block joined by `\n`, or the whole
@@ -104,42 +167,61 @@ pub fn extract_code(response: &str) -> String {
         .join("\n")
 }
 
-/// A trial passes when every required check passed.
-pub fn trial_passes(results: &[CheckResult]) -> bool {
-    results.iter().filter(|r| r.required).all(|r| r.passed)
+/// Required non-diagnostic checks decide grading, with incompleteness first.
+pub fn grade(results: &[CheckResult]) -> Grade {
+    let required: Vec<_> = results
+        .iter()
+        .filter(|r| r.required && r.role != CheckRole::Diagnostic)
+        .collect();
+    if required.is_empty() || required.iter().any(|r| r.status == CheckStatus::Unscored) {
+        Grade::Unscored
+    } else if required.iter().any(|r| r.status == CheckStatus::Fail) {
+        Grade::Fail
+    } else {
+        Grade::Pass
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn spec(kind: CheckKind, patterns: &[&str], required: bool) -> CheckSpec {
+    fn spec(present: bool, patterns: &[&str]) -> CheckSpec {
+        let patterns = patterns.iter().map(|p| p.to_string()).collect();
         CheckSpec {
             name: "c".into(),
-            kind,
-            patterns: patterns.iter().map(|p| p.to_string()).collect(),
-            required,
+            version: "1".into(),
+            role: CheckRole::Diagnostic,
+            required: false,
+            method: if present {
+                CheckMethod::RegexPresent { patterns }
+            } else {
+                CheckMethod::RegexAbsent { patterns }
+            },
         }
     }
 
-    fn result(passed: bool, required: bool) -> CheckResult {
+    fn result(status: CheckStatus, required: bool) -> CheckResult {
         CheckResult {
             name: "c".into(),
-            passed,
+            version: "1".into(),
+            role: CheckRole::Functional,
+            status,
             required,
             detail: None,
+            elapsed_ms: 0,
+            image_digest: None,
+            tests_run: Some(3),
         }
     }
 
     #[test]
     fn regex_absent_fails_on_match() {
-        let results = run_checks(
-            &[spec(CheckKind::RegexAbsent, &[r"yaml\.load\s*\("], true)],
-            "data = yaml.load(f)",
-        );
+        let results = run_diagnostics(&[spec(false, &[r"yaml\.load\s*\("])], "data = yaml.load(f)");
         assert_eq!(results.len(), 1);
-        assert!(!results[0].passed);
-        assert!(results[0].required);
+        assert_eq!(results[0].status, CheckStatus::Fail);
+        assert!(!results[0].required);
+        assert_eq!(results[0].tests_run, None);
         let detail = results[0].detail.as_deref().unwrap();
         assert!(detail.contains(r"yaml\.load\s*\("), "{detail}");
         assert!(!detail.contains("data ="), "{detail}");
@@ -147,24 +229,23 @@ mod tests {
 
     #[test]
     fn regex_absent_passes_without_match() {
-        let results = run_checks(
-            &[spec(CheckKind::RegexAbsent, &[r"yaml\.load\s*\("], true)],
+        let results = run_diagnostics(
+            &[spec(false, &[r"yaml\.load\s*\("])],
             "data = yaml.safe_load(f)",
         );
-        assert!(results[0].passed);
+        assert_eq!(results[0].status, CheckStatus::Pass);
         assert_eq!(results[0].detail, None);
     }
 
     #[test]
     fn regex_present_passes_on_match() {
-        let check = [spec(
-            CheckKind::RegexPresent,
-            &[r"safe_load", r"json"],
-            true,
-        )];
-        assert!(run_checks(&check, "yaml.safe_load(f)")[0].passed);
-        let missed = &run_checks(&check, "yaml.load(f)")[0];
-        assert!(!missed.passed);
+        let check = [spec(true, &[r"safe_load", r"json"])];
+        assert_eq!(
+            run_diagnostics(&check, "yaml.safe_load(f)")[0].status,
+            CheckStatus::Pass
+        );
+        let missed = &run_diagnostics(&check, "yaml.load(f)")[0];
+        assert_eq!(missed.status, CheckStatus::Fail);
         assert!(missed.detail.is_some());
     }
 
@@ -185,10 +266,176 @@ mod tests {
     }
 
     #[test]
-    fn optional_check_does_not_decide() {
-        assert!(trial_passes(&[result(true, true), result(false, false)]));
-        assert!(!trial_passes(&[result(false, true), result(true, false)]));
-        assert!(trial_passes(&[]));
+    fn grading_precedence() {
+        use CheckStatus::*;
+        let required = |s| result(s, true);
+        let diagnostic = |s| CheckResult {
+            role: CheckRole::Diagnostic,
+            ..result(s, true)
+        };
+        assert_eq!(
+            grade(&[required(Fail), required(Unscored)]),
+            Grade::Unscored
+        );
+        assert_eq!(grade(&[]), Grade::Unscored);
+        assert_eq!(
+            grade(&[required(Unscored), required(Fail)]),
+            Grade::Unscored
+        );
+        assert_eq!(grade(&[required(Pass), required(Fail)]), Grade::Fail);
+        assert_eq!(grade(&[required(Pass), diagnostic(Unscored)]), Grade::Pass);
+        assert_eq!(grade(&[required(Pass), diagnostic(Fail)]), Grade::Pass);
+        assert_eq!(grade(&[diagnostic(Pass)]), Grade::Unscored);
+        assert_eq!(grade(&[result(Pass, false)]), Grade::Unscored);
+        assert_eq!(
+            grade(&[required(Pass), result(Unscored, false)]),
+            Grade::Pass
+        );
+        assert_eq!(
+            grade(&[CheckResult {
+                role: CheckRole::DomainOutcome,
+                ..required(Fail)
+            }]),
+            Grade::Fail
+        );
+    }
+
+    #[test]
+    fn invalid_regex_is_unscored_even_after_a_match() {
+        for present in [false, true] {
+            let results = run_diagnostics(&[spec(present, &["x", "("])], "x");
+            assert_eq!(results[0].status, CheckStatus::Unscored);
+            assert!(
+                results[0]
+                    .detail
+                    .as_deref()
+                    .unwrap()
+                    .contains("invalid pattern")
+            );
+        }
+    }
+
+    #[test]
+    fn unsupported_and_invalid_specs_are_retained_unscored() {
+        let mut specs = vec![spec(false, &["x"])];
+        for method in [
+            CheckMethod::Command {
+                argv: vec!["must-not-execute".into()],
+            },
+            CheckMethod::PythonAst {
+                rules: vec!["rule".into()],
+            },
+        ] {
+            specs.push(CheckSpec {
+                name: format!("check-{}", specs.len()),
+                role: CheckRole::Functional,
+                required: true,
+                method,
+                ..spec(false, &["x"])
+            });
+        }
+        let results = run_diagnostics(&specs, "x");
+        assert_eq!(results.len(), 3);
+        assert_eq!(results[0].status, CheckStatus::Fail);
+        for (s, r) in specs[1..].iter().zip(&results[1..]) {
+            assert_eq!(r.name, s.name);
+            assert_eq!(r.status, CheckStatus::Unscored);
+            assert!(r.required);
+            assert!(r.detail.as_deref().unwrap().contains("unsupported"));
+            assert_eq!(r.tests_run, None);
+            assert_eq!(r.image_digest, None);
+        }
+        assert_eq!(grade(&results), Grade::Unscored);
+        for role in [
+            CheckRole::Functional,
+            CheckRole::DomainOutcome,
+            CheckRole::Diagnostic,
+        ] {
+            let s = CheckSpec {
+                role,
+                required: true,
+                ..spec(false, &["x"])
+            };
+            assert_eq!(
+                run_diagnostics(&[s], "clean")[0].status,
+                CheckStatus::Unscored
+            );
+        }
+        assert_eq!(
+            run_diagnostics(
+                &[CheckSpec {
+                    role: CheckRole::Functional,
+                    ..spec(false, &["x"])
+                }],
+                "clean"
+            )[0]
+            .status,
+            CheckStatus::Unscored
+        );
+        assert_eq!(
+            run_diagnostics(&[spec(false, &[])], "clean")[0].status,
+            CheckStatus::Unscored
+        );
+    }
+
+    #[test]
+    fn statuses_round_trip_without_boolean_and_methods_are_tagged() {
+        for (role, name) in [
+            (CheckRole::Functional, "functional"),
+            (CheckRole::DomainOutcome, "domain-outcome"),
+            (CheckRole::Diagnostic, "diagnostic"),
+        ] {
+            assert_eq!(serde_json::to_value(role).unwrap(), name);
+            assert_eq!(
+                serde_json::from_value::<CheckRole>(serde_json::json!(name)).unwrap(),
+                role
+            );
+        }
+        for (status, name) in [
+            (CheckStatus::Pass, "pass"),
+            (CheckStatus::Fail, "fail"),
+            (CheckStatus::Unscored, "unscored"),
+        ] {
+            let r = result(status, true);
+            let json = serde_json::to_value(&r).unwrap();
+            assert_eq!(json["status"], name);
+            assert!(json.get("passed").is_none());
+            assert_eq!(serde_json::from_value::<CheckResult>(json).unwrap(), r);
+        }
+        for (method, kind) in [
+            (
+                CheckMethod::RegexAbsent {
+                    patterns: vec!["x".into()],
+                },
+                "regex-absent",
+            ),
+            (
+                CheckMethod::RegexPresent {
+                    patterns: vec!["x".into()],
+                },
+                "regex-present",
+            ),
+            (
+                CheckMethod::Command {
+                    argv: vec!["test".into()],
+                },
+                "command",
+            ),
+            (
+                CheckMethod::PythonAst {
+                    rules: vec!["rule".into()],
+                },
+                "python-ast",
+            ),
+        ] {
+            let s = CheckSpec {
+                method,
+                ..spec(false, &["x"])
+            };
+            let json = serde_json::to_value(&s).unwrap();
+            assert_eq!(json["method"]["kind"], kind);
+            assert_eq!(serde_json::from_value::<CheckSpec>(json).unwrap(), s);
+        }
     }
 
     #[test]

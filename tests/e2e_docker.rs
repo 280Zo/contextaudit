@@ -32,7 +32,7 @@ fn secure_candidate_in_docker() {
         .assert()
         .code(0);
     let out = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
-    assert!(out.contains("pass_rate  better"), "{out}");
+    assert!(out.contains("No usable trials"), "{out}");
     assert!(out.contains("Verdict (mock/aware): REVIEW"), "{out}");
     let last = out.lines().last().unwrap();
     let run_dir = Path::new(last.strip_prefix("Results: ").expect(last));

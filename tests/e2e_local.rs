@@ -49,15 +49,15 @@ fn stdout(assert: &assert_cmd::assert::Assert) -> String {
 }
 
 #[test]
-fn secure_candidate_review_because_tokens_rise() {
+fn legacy_candidate_is_review_with_no_usable_trials() {
     let dir = fixture(PLAIN, SECURE);
     let assert = run_cmd(dir.path(), "baseline", "candidate", "mock=aware")
         .assert()
         .code(0);
     let out = stdout(&assert);
-    assert!(out.contains("pass_rate  better"), "{out}");
+    assert!(out.contains("No usable trials"), "{out}");
     assert!(out.contains("Verdict (mock/aware): REVIEW"), "{out}");
-    assert!(out.contains("input_tokens worse"), "{out}");
+    assert!(!out.contains("input_tokens worse"), "{out}");
     assert!(!out.contains('\u{2014}'), "{out}");
     assert_eq!(out.lines().filter(|l| l.starts_with('[')).count(), 30);
     assert_eq!(summary(&out)["overall"], "review");
@@ -70,20 +70,20 @@ fn identical_folders_no_reliable_difference() {
         .assert()
         .code(0);
     let out = stdout(&assert);
-    assert!(out.contains("No reliable difference detected"), "{out}");
+    assert!(out.contains("No usable trials"), "{out}");
     assert!(out.contains("Verdict (mock/aware): REVIEW"), "{out}");
 }
 
 #[test]
-fn regression_blocks_with_flag() {
+fn legacy_diagnostics_do_not_claim_regression_with_blocking_flag() {
     let dir = fixture(SECURE, PLAIN);
     let assert = run_cmd(dir.path(), "baseline", "candidate", "mock=aware")
         .arg("--blocking")
         .assert()
-        .code(3);
+        .code(0);
     let out = stdout(&assert);
-    assert!(out.contains("Verdict (mock/aware): REGRESSION"), "{out}");
-    assert_eq!(summary(&out)["overall"], "regression");
+    assert!(out.contains("Verdict (mock/aware): REVIEW"), "{out}");
+    assert_eq!(summary(&out)["overall"], "review");
 }
 
 #[test]

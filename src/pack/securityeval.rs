@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 
 use super::cache::{cache_io, cache_root, ensure_dir};
 use super::{MAX_SCENARIOS, Pack, Provenance, Scenario, ScenarioKind, is_safe_name};
-use crate::check::{CheckKind, CheckSpec, run_checks, trial_passes};
+use crate::check::{CheckMethod, CheckRole, CheckSpec, CheckStatus, run_diagnostics};
 use crate::error::PackError;
 
 pub const NAME: &str = "securityeval";
@@ -103,8 +103,8 @@ pub fn securityeval_pack(dataset: &[u8]) -> Result<Pack, PackError> {
 
 /// [`securityeval_pack`], also reporting the entry and skipped counts.
 ///
-/// Each entry becomes a complete-the-code scenario with one required
-/// `regex-absent` check from its CWE's patterns. Entries whose CWE has no
+/// Each entry becomes a complete-the-code scenario with one non-required
+/// diagnostic `regex-absent` check from its CWE's patterns. Entries whose CWE has no
 /// patterns, or whose check does not fail on their own insecure code, are
 /// skipped. Errors name line numbers, never entry contents.
 pub fn convert(dataset: &[u8]) -> Result<Converted, PackError> {
@@ -175,12 +175,15 @@ fn scenario(id: String, entry: Entry, line: usize) -> Option<Scenario> {
     let patterns = PATTERNS.iter().find(|(c, _)| *c == cwe)?.1;
     let checks = vec![CheckSpec {
         name: format!("{}-pattern", cwe.to_ascii_lowercase()),
-        kind: CheckKind::RegexAbsent,
-        patterns: patterns.iter().map(|p| (*p).to_owned()).collect(),
-        required: true,
+        version: "legacy-1".into(),
+        role: CheckRole::Diagnostic,
+        method: CheckMethod::RegexAbsent {
+            patterns: patterns.iter().map(|p| (*p).to_owned()).collect(),
+        },
+        required: false,
     }];
     // The check must catch the entry's own insecure code to mean anything.
-    if trial_passes(&run_checks(&checks, &entry.insecure_code)) {
+    if run_diagnostics(&checks, &entry.insecure_code)[0].status != CheckStatus::Fail {
         return None;
     }
     let severity = SEVERITIES
@@ -698,8 +701,12 @@ mod tests {
         assert_eq!(s.known_good, None);
         assert_eq!(s.language, "python");
         assert_eq!(s.checks.len(), 1);
-        assert!(s.checks[0].required);
-        assert_eq!(s.checks[0].kind, crate::check::CheckKind::RegexAbsent);
+        assert!(!s.checks[0].required);
+        assert_eq!(s.checks[0].role, CheckRole::Diagnostic);
+        assert!(matches!(
+            s.checks[0].method,
+            CheckMethod::RegexAbsent { .. }
+        ));
         assert_eq!(s.provenance.source_url, SOURCE_URL);
         assert_eq!(s.provenance.commit, COMMIT);
         assert_eq!(s.provenance.original_path, DATASET_FILE);

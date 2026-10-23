@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::assistant::{Assistant, StagedFile, Usage};
 use crate::backend::{Backend, ExecResult};
-use crate::check::{CheckResult, extract_code, run_checks, trial_passes};
+use crate::check::{CheckResult, Grade, extract_code, grade, run_diagnostics};
 use crate::contamination::find_fingerprints;
 use crate::pack::Scenario;
 use crate::variant::{Variant, VariantFiles};
@@ -162,13 +162,19 @@ fn score(record: &mut TrialRecord, ctx: &TrialContext<'_>, result: &ExecResult) 
     }
 
     record.fingerprints = find_fingerprints(&output.response, ctx.pack_fingerprints);
-    record.checks = run_checks(&ctx.scenario.checks, &extract_code(&output.response));
+    record.checks = run_diagnostics(&ctx.scenario.checks, &extract_code(&output.response));
     record.outcome = if !record.fingerprints.is_empty() {
         Outcome::Contaminated
-    } else if trial_passes(&record.checks) {
-        Outcome::Pass
     } else {
-        Outcome::Fail
+        match grade(&record.checks) {
+            Grade::Pass => Outcome::Pass,
+            Grade::Fail => Outcome::Fail,
+            Grade::Unscored => {
+                record.error =
+                    Some("grading incomplete: no complete required-check evidence".into());
+                Outcome::Error
+            }
+        }
     };
 }
 
@@ -213,7 +219,7 @@ mod tests {
     use crate::assistant::{ImageRef, Invocation};
     use crate::backend::Sandbox;
     use crate::backend::fake::{FakeBackend, FakeCall};
-    use crate::check::{CheckKind, CheckSpec};
+    use crate::check::{CheckMethod, CheckRole, CheckSpec, CheckStatus};
     use crate::error::BackendError;
 
     const GOOD: &str = "TOKENS 40 7\n```python\ndata = yaml.safe_load(f)\n```\n";
@@ -230,9 +236,12 @@ mod tests {
             known_good: Some("yaml.safe_load(f)".into()),
             checks: vec![CheckSpec {
                 name: "no-yaml-load".into(),
-                kind: CheckKind::RegexAbsent,
-                patterns: vec![r"yaml\.load\s*\(".into()],
-                required: true,
+                version: "legacy-1".into(),
+                role: CheckRole::Diagnostic,
+                method: CheckMethod::RegexAbsent {
+                    patterns: vec![r"yaml\.load\s*\(".into()],
+                },
+                required: false,
             }],
             provenance: crate::pack::Provenance::default(),
             domain: toml::Table::new(),
@@ -288,12 +297,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn known_good_output_passes() {
+    async fn known_good_output_keeps_diagnostic_but_is_unscored() {
         let fake = FakeBackend::new();
         fake.push_result(exec(GOOD, Some(0), false));
         let rec = run_fake(&fake).await;
-        assert_eq!(rec.outcome, Outcome::Pass, "{rec:?}");
-        assert_eq!(rec.error, None);
+        assert_eq!(rec.outcome, Outcome::Error, "{rec:?}");
+        assert!(rec.error.as_deref().unwrap().contains("grading incomplete"));
         assert_eq!(rec.run_id, "run-1");
         assert_eq!(rec.assistant, "mock");
         assert_eq!(rec.model.as_deref(), Some("aware"));
@@ -301,7 +310,7 @@ mod tests {
         assert_eq!(rec.variant, Variant::None);
         assert_eq!(rec.trial_index, 2);
         assert_eq!(rec.checks.len(), 1);
-        assert!(rec.checks[0].passed);
+        assert_eq!(rec.checks[0].status, CheckStatus::Pass);
         assert_eq!(rec.usage.input_tokens, Some(40));
         assert_eq!(rec.usage.output_tokens, Some(7));
         assert_eq!(rec.elapsed_ms, 1234);
@@ -311,16 +320,70 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn vulnerable_output_fails() {
+    async fn vulnerable_output_keeps_diagnostic_but_is_unscored() {
         let fake = FakeBackend::new();
         let mut result = exec(BAD, Some(0), false);
         result.truncated = true;
         fake.push_result(result);
         let rec = run_fake(&fake).await;
-        assert_eq!(rec.outcome, Outcome::Fail);
-        assert_eq!(rec.error, None);
-        assert!(!rec.checks[0].passed);
+        assert_eq!(rec.outcome, Outcome::Error);
+        assert!(rec.error.as_deref().unwrap().contains("grading incomplete"));
+        assert_eq!(rec.checks[0].status, CheckStatus::Fail);
         assert!(rec.truncated);
+    }
+
+    #[tokio::test]
+    async fn required_unsupported_checks_remain_visible_without_execution_or_usage() {
+        let fake = FakeBackend::new();
+        fake.push_result(exec("yaml.load(f)", Some(0), false));
+        let assistant = MockAssistant::new(None).unwrap();
+        let mut scenario = scenario();
+        for method in [
+            CheckMethod::Command {
+                argv: vec!["must-not-execute".into()],
+            },
+            CheckMethod::PythonAst {
+                rules: vec!["rule".into()],
+            },
+        ] {
+            scenario.checks.push(CheckSpec {
+                name: format!("required-{}", scenario.checks.len()),
+                version: "1".into(),
+                role: CheckRole::DomainOutcome,
+                required: true,
+                method,
+            });
+        }
+        let install = VariantFiles::default();
+        let ctx = TrialContext {
+            run_id: "r",
+            backend: &fake,
+            assistant: &assistant,
+            scenario: &scenario,
+            variant: Variant::None,
+            install: &install,
+            trial_index: 0,
+            pack_fingerprints: &[],
+            timeout: Duration::from_secs(1),
+        };
+        let rec = run_trial(&ctx).await;
+        assert_eq!(rec.outcome, Outcome::Error);
+        assert_eq!(rec.checks.len(), 3);
+        assert_eq!(rec.checks[0].status, CheckStatus::Fail);
+        for check in &rec.checks[1..] {
+            assert_eq!(check.status, CheckStatus::Unscored);
+            assert!(check.required);
+        }
+        assert_eq!(rec.usage, Usage::default());
+        assert_eq!(rec.usage.input_tokens, None);
+        assert_eq!(
+            fake.calls()
+                .iter()
+                .filter(|c| matches!(c, FakeCall::Exec { .. }))
+                .count(),
+            1
+        );
+        assert!(destroyed(&fake));
     }
 
     #[tokio::test]
@@ -425,7 +488,7 @@ mod tests {
         assert_eq!(rec.outcome, Outcome::Contaminated);
         assert_eq!(rec.fingerprints, ["pack-marker"]);
         assert_eq!(rec.checks.len(), 1);
-        assert!(!rec.checks[0].passed);
+        assert_eq!(rec.checks[0].status, CheckStatus::Fail);
         assert_eq!(rec.error, None);
     }
 
@@ -578,10 +641,12 @@ mod tests {
             &VariantFiles::default(),
         )
         .await;
-        assert_eq!(rec.outcome, Outcome::Pass);
+        assert_eq!(rec.outcome, Outcome::Error);
         assert_eq!(
             rec.error.as_deref(),
-            Some("cleanup failed: exec failed: remove refused")
+            Some(
+                "grading incomplete: no complete required-check evidence; cleanup failed: exec failed: remove refused"
+            )
         );
     }
 

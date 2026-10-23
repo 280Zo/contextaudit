@@ -10,7 +10,7 @@ use crate::trial::{Outcome, TrialRecord};
 use crate::variant::Variant;
 
 /// Summary schema version written to `summary.json`.
-pub const SUMMARY_SCHEMA: u32 = 1;
+pub const SUMMARY_SCHEMA: u32 = 2;
 
 /// Overall judgement for one assistant+model pair, ordered from best to worst.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -723,7 +723,7 @@ mod tests {
             42,
             200,
         );
-        assert_eq!(s.schema, 1);
+        assert_eq!(s.schema, 2);
         assert_eq!(s.overall, Verdict::Review);
         assert_eq!(
             s.counts,

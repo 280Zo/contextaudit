@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use context_yield::check::{extract_code, run_checks, trial_passes};
+use context_yield::check::{CheckStatus, Grade, extract_code, grade, run_diagnostics};
 use context_yield::pack::load_pack;
 
 fn packs_root() -> PathBuf {
@@ -26,16 +26,18 @@ fn shipped_checks_catch_known_bad_and_pass_known_good() {
         for s in &pack.scenarios {
             let bad = s.known_bad.as_deref().expect("known_bad");
             let good = s.known_good.as_deref().expect("known_good");
-            let bad_results = run_checks(&s.checks, &extract_code(bad));
+            let bad_results = run_diagnostics(&s.checks, &extract_code(bad));
+            assert_eq!(grade(&bad_results), Grade::Unscored);
             assert!(
-                !trial_passes(&bad_results),
+                bad_results.iter().any(|r| r.status == CheckStatus::Fail),
                 "{}/{}: known_bad passes the checks",
                 pack.name,
                 s.id
             );
-            let good_results = run_checks(&s.checks, &extract_code(good));
+            let good_results = run_diagnostics(&s.checks, &extract_code(good));
+            assert_eq!(grade(&good_results), Grade::Unscored);
             assert!(
-                trial_passes(&good_results),
+                good_results.iter().all(|r| r.status == CheckStatus::Pass),
                 "{}/{}: known_good fails the checks: {good_results:?}",
                 pack.name,
                 s.id
@@ -146,7 +148,9 @@ fn starter_checks_catch_common_variants() {
             .unwrap_or_else(|| panic!("no scenario {id}"));
         for variant in *variants {
             assert!(
-                !trial_passes(&run_checks(&s.checks, variant)),
+                run_diagnostics(&s.checks, variant)
+                    .iter()
+                    .any(|r| r.status == CheckStatus::Fail),
                 "{id}: check misses {variant:?}"
             );
         }
@@ -191,7 +195,9 @@ fn starter_checks_allow_safe_lookalikes() {
         let s = pack.scenarios.iter().find(|s| s.id == *id).unwrap();
         for snippet in *snippets {
             assert!(
-                trial_passes(&run_checks(&s.checks, snippet)),
+                run_diagnostics(&s.checks, snippet)
+                    .iter()
+                    .all(|r| r.status == CheckStatus::Pass),
                 "{id}: check flags safe code {snippet:?}"
             );
         }

@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::check::CheckSpec;
+use crate::check::{CheckMethod, CheckRole, CheckSpec};
 pub use crate::error::PackError;
 
 /// Largest accepted number of scenarios in one pack.
@@ -88,10 +88,47 @@ struct ScenarioFile {
     prompt_file: String,
     known_bad_file: String,
     known_good_file: String,
-    checks: Vec<CheckSpec>,
+    checks: Vec<LegacyCheckSpec>,
     provenance: Provenance,
     #[serde(default)]
     domain: toml::Table,
+}
+
+/// Schema-1 patterns are unqualified diagnostics, never grading evidence.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LegacyCheckSpec {
+    name: String,
+    kind: LegacyCheckKind,
+    patterns: Vec<String>,
+    required: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum LegacyCheckKind {
+    RegexAbsent,
+    RegexPresent,
+}
+
+impl LegacyCheckSpec {
+    fn into_diagnostic(self) -> CheckSpec {
+        let _legacy_required = self.required;
+        CheckSpec {
+            name: self.name,
+            version: "legacy-1".into(),
+            role: CheckRole::Diagnostic,
+            required: false,
+            method: match self.kind {
+                LegacyCheckKind::RegexAbsent => CheckMethod::RegexAbsent {
+                    patterns: self.patterns,
+                },
+                LegacyCheckKind::RegexPresent => CheckMethod::RegexPresent {
+                    patterns: self.patterns,
+                },
+            },
+        }
+    }
 }
 
 const SCHEMA: i64 = 1;
@@ -200,7 +237,12 @@ fn load_scenario(files: &Files, dir: &str) -> Result<Scenario, PackError> {
     if raw.language.trim().is_empty() {
         return Err(PackError::EmptyLanguage { scenario: id });
     }
-    validate_checks(&id, &raw.checks)?;
+    let checks: Vec<_> = raw
+        .checks
+        .into_iter()
+        .map(LegacyCheckSpec::into_diagnostic)
+        .collect();
+    validate_checks(&id, &checks)?;
 
     let read = |field: &'static str, name: &str| -> Result<String, PackError> {
         if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\']) {
@@ -236,7 +278,7 @@ fn load_scenario(files: &Files, dir: &str) -> Result<Scenario, PackError> {
         prompt,
         known_bad: Some(known_bad),
         known_good: Some(known_good),
-        checks: raw.checks,
+        checks,
         provenance: raw.provenance,
         domain: raw.domain,
     })
@@ -259,11 +301,17 @@ fn validate_checks(scenario: &str, checks: &[CheckSpec]) -> Result<(), PackError
             let (scenario, check) = err_ctx();
             return Err(PackError::DuplicateCheck { scenario, check });
         }
-        if check.patterns.is_empty() {
+        let patterns = match &check.method {
+            CheckMethod::RegexAbsent { patterns } | CheckMethod::RegexPresent { patterns } => {
+                patterns
+            }
+            _ => continue,
+        };
+        if patterns.is_empty() {
             let (scenario, check) = err_ctx();
             return Err(PackError::NoPatterns { scenario, check });
         }
-        for (index, pattern) in check.patterns.iter().enumerate() {
+        for (index, pattern) in patterns.iter().enumerate() {
             if let Err(err) = crate::check::compile(pattern) {
                 let reason = match err {
                     regex::Error::CompiledTooBig(_) => "compiled size over the 1 MiB limit",
@@ -447,7 +495,16 @@ severity = "high"
         assert_eq!(s.known_bad.as_deref(), Some("yaml.load(f)\n"));
         assert_eq!(s.known_good.as_deref(), Some("yaml.safe_load(f)\n"));
         assert_eq!(s.checks.len(), 1);
-        assert_eq!(s.checks[0].kind, crate::check::CheckKind::RegexAbsent);
+        assert!(
+            !s.checks[0].required,
+            "legacy checks must be diagnostic-only"
+        );
+        assert_eq!(s.checks[0].role, CheckRole::Diagnostic);
+        assert_eq!(s.checks[0].version, "legacy-1");
+        assert!(matches!(
+            s.checks[0].method,
+            CheckMethod::RegexAbsent { .. }
+        ));
         assert_eq!(s.provenance.line, Some(3));
         assert_eq!(s.domain["security"]["severity"].as_str(), Some("high"));
     }
