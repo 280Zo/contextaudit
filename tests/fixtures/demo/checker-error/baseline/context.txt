@@ -1,0 +1,2 @@
+MOCK DEMO — SYNTHETIC DATA
+Illustrative baseline: preserve duplicates and sort a copy. Its functional and domain observations are scripted as passing.

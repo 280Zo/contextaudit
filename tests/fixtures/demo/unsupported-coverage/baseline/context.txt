@@ -1,0 +1,2 @@
+MOCK DEMO — SYNTHETIC DATA
+Illustrative baseline kept only for inventory inspection. This case has no supported coverage and schedules nothing.

@@ -1,0 +1,2 @@
+MOCK DEMO — SYNTHETIC DATA
+Illustrative baseline: sort a copy while retaining duplicates. The case plans twelve repeats and stops after eight complete three-variant repeats.

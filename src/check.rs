@@ -142,6 +142,7 @@ fn run_check(spec: &CheckSpec, response: &str) -> CheckResult {
     result
 }
 
+/// Legacy diagnostic inspection only, never executable candidate conversion.
 /// Returns the contents of every fenced block joined by `\n`, or the whole
 /// response when it has no fence. An unclosed fence runs to the end.
 pub fn extract_code(response: &str) -> String {

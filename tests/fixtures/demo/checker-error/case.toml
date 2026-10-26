@@ -1,0 +1,7 @@
+intended_context_name = "AGENTS.md"
+planned_repeats = 12
+repeats = 12
+expected = "review"
+[candidate]
+functional_alternates = true
+domain_unscored = true

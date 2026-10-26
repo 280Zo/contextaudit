@@ -20,6 +20,8 @@ pub fn validate_grading_identity(records: &[TrialRecord]) -> Result<(), crate::e
     let mut digest_scenarios = HashMap::new();
     let mut check_sets = HashMap::new();
     let mut checks = HashMap::new();
+    let mut trials = std::collections::HashSet::new();
+    let mut completed_counts = HashMap::new();
     for record in records {
         if record.schema != crate::artifacts::SCHEMA
             || !valid_digest(&record.grading_digest)
@@ -28,6 +30,9 @@ pub fn validate_grading_identity(records: &[TrialRecord]) -> Result<(), crate::e
             return Err(RunError::Evidence(
                 "missing, malformed or unsupported current identity",
             ));
+        }
+        if !trials.insert((key(record), record.variant)) {
+            return Err(RunError::Evidence("duplicate trial identity"));
         }
         if scenarios
             .insert(&record.scenario_id, &record.grading_digest)
@@ -68,7 +73,6 @@ pub fn validate_grading_identity(records: &[TrialRecord]) -> Result<(), crate::e
                 check.role,
                 check.required,
                 &check.image_digest,
-                check.tests_run,
             );
             if checks
                 .insert((&record.scenario_id, &check.name), identity)
@@ -77,6 +81,15 @@ pub fn validate_grading_identity(records: &[TrialRecord]) -> Result<(), crate::e
                 return Err(RunError::Evidence(
                     "mixed check versions or evaluator identities",
                 ));
+            }
+            // A timeout/setup failure may report no or partial test counts.
+            // It remains unscored; only completed suites must agree on counts.
+            if check.status != crate::check::CheckStatus::Unscored
+                && completed_counts
+                    .insert((&record.scenario_id, &check.name), check.tests_run)
+                    .is_some_and(|previous| previous != check.tests_run)
+            {
+                return Err(RunError::Evidence("mixed completed-check test counts"));
             }
         }
     }
@@ -381,6 +394,11 @@ pub fn count(records: &[TrialRecord]) -> Counts {
 
 /// Builds the run summary. `pairs` lists every assistant+model pair in run
 /// order, including pairs with no finished trials.
+///
+/// Call [`validate_grading_identity`] on the full `records` slice first.
+/// Defensive checks below run within each assistant/model partition and do
+/// not detect grading conflicts between partitions. Production consumers
+/// validate the full slice before calling this function.
 #[allow(clippy::too_many_arguments)]
 pub fn summarize(
     run_id: &str,
@@ -504,6 +522,62 @@ mod tests {
         }
         assert!(validate_grading_identity(&rs).is_ok());
         assert_eq!(cmp(&rs).n_pairs, 1);
+    }
+
+    #[test]
+    fn duplicate_trial_keys_reject_evidence_instead_of_selecting_the_last_row() {
+        for conflicting in [false, true] {
+            let mut rs = records(12, Outcome::Pass, Outcome::Pass);
+            let mut duplicate = rs[0].clone();
+            if conflicting {
+                duplicate.outcome = Outcome::Fail;
+                duplicate.checks[0].status = crate::check::CheckStatus::Fail;
+            }
+            rs.push(duplicate);
+            assert!(validate_grading_identity(&rs).is_err());
+            assert_eq!(cmp(&rs).n_pairs, 0);
+        }
+    }
+
+    #[test]
+    fn trial_keys_distinguish_variants_models_and_repeat_indexes() {
+        let mut rs = records(2, Outcome::Pass, Outcome::Pass);
+        let other_model: Vec<_> = rs
+            .iter()
+            .cloned()
+            .map(|mut r| {
+                r.model = Some("other".into());
+                r
+            })
+            .collect();
+        rs.extend(other_model);
+        assert!(validate_grading_identity(&rs).is_ok());
+        assert_eq!(cmp(&rs).n_pairs, 4);
+    }
+
+    #[test]
+    fn unfinished_check_counts_exclude_only_the_affected_pair() {
+        for tests_run in [None, Some(0), Some(2)] {
+            let mut rs = records(12, Outcome::Pass, Outcome::Pass);
+            rs[1].outcome = Outcome::Error;
+            rs[1].checks[0].status = crate::check::CheckStatus::Unscored;
+            rs[1].checks[0].tests_run = tests_run;
+            assert!(validate_grading_identity(&rs).is_ok());
+            assert_eq!(cmp(&rs).n_pairs, 11);
+            assert_eq!(rs[1].checks[0].tests_run, tests_run);
+            assert_eq!(rs[1].outcome, Outcome::Error);
+        }
+    }
+
+    #[test]
+    fn completed_check_counts_and_unfinished_check_versions_stay_strict() {
+        let mut rs = records(2, Outcome::Pass, Outcome::Pass);
+        rs[1].checks[0].tests_run = Some(2);
+        assert!(validate_grading_identity(&rs).is_err());
+        rs[1].outcome = Outcome::Error;
+        rs[1].checks[0].status = crate::check::CheckStatus::Unscored;
+        rs[1].checks[0].version = "changed".into();
+        assert!(validate_grading_identity(&rs).is_err());
     }
 
     #[test]

@@ -1,0 +1,2 @@
+MOCK DEMO — SYNTHETIC DATA
+Illustrative rewording: preserve repeated labels while sorting without mutation. The case scripts no outcome or quantity change; wording effectiveness is not tested.

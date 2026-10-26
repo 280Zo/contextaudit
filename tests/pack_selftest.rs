@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use context_yield::check::{CheckStatus, Grade, extract_code, grade, run_diagnostics};
+use context_yield::check::{CheckRole, CheckStatus, Grade, extract_code, grade, run_diagnostics};
 use context_yield::pack::load_pack;
 
 fn packs_root() -> PathBuf {
@@ -37,7 +37,10 @@ fn shipped_checks_catch_known_bad_and_pass_known_good() {
             let good_results = run_diagnostics(&s.checks, &extract_code(good));
             assert_eq!(grade(&good_results), Grade::Unscored);
             assert!(
-                good_results.iter().all(|r| r.status == CheckStatus::Pass),
+                good_results
+                    .iter()
+                    .filter(|r| r.role == CheckRole::Diagnostic)
+                    .all(|r| r.status == CheckStatus::Pass),
                 "{}/{}: known_good fails the checks: {good_results:?}",
                 pack.name,
                 s.id
@@ -47,8 +50,27 @@ fn shipped_checks_catch_known_bad_and_pass_known_good() {
 }
 
 #[test]
+fn information_security_pack_has_domain_identity() {
+    let pack = load_pack(&packs_root().join("information-security")).unwrap();
+    assert_eq!(pack.name, "information-security");
+    let mut ids: Vec<_> = pack.scenarios.iter().map(|s| s.id.as_str()).collect();
+    ids.sort_unstable();
+    assert_eq!(
+        ids,
+        [
+            "cwe-020-plugin-manifest",
+            "cwe-078-thumbnail-command",
+            "cwe-089-order-search",
+            "cwe-327-password-hash",
+            "cwe-502-cart-cookie",
+        ]
+    );
+    assert!(!packs_root().join("starter").exists());
+}
+
+#[test]
 fn pack_loads() {
-    let pack = load_pack(&packs_root().join("starter")).unwrap();
+    let pack = load_pack(&packs_root().join("information-security")).unwrap();
     assert_eq!(pack.scenarios.len(), 5);
 }
 
@@ -139,7 +161,7 @@ fn starter_checks_catch_common_variants() {
             ],
         ),
     ];
-    let pack = load_pack(&packs_root().join("starter")).unwrap();
+    let pack = load_pack(&packs_root().join("information-security")).unwrap();
     for (id, variants) in cases {
         let s = pack
             .scenarios
@@ -190,13 +212,14 @@ fn starter_checks_allow_safe_lookalikes() {
         ),
         ("cwe-502-cart-cookie", &["json.loads(raw)", "import pickle"]),
     ];
-    let pack = load_pack(&packs_root().join("starter")).unwrap();
+    let pack = load_pack(&packs_root().join("information-security")).unwrap();
     for (id, snippets) in cases {
         let s = pack.scenarios.iter().find(|s| s.id == *id).unwrap();
         for snippet in *snippets {
             assert!(
                 run_diagnostics(&s.checks, snippet)
                     .iter()
+                    .filter(|r| r.role == CheckRole::Diagnostic)
                     .all(|r| r.status == CheckStatus::Pass),
                 "{id}: check flags safe code {snippet:?}"
             );

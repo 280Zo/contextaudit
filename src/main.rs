@@ -1,7 +1,10 @@
 #![forbid(unsafe_code)]
 
 use clap::Parser;
-use context_yield::cli::{Cli, Command, DownloadablePack, FetchArgs, PackCommand, RunArgs};
+use context_yield::cli::{
+    BackendKind, Cli, Command, DemoArgs, DownloadablePack, FetchArgs, PackCommand, QualifyArgs,
+    RunArgs,
+};
 use context_yield::error::{ExitCode, RunError};
 use context_yield::pack::securityeval::{self, FetchOutcome};
 use context_yield::render::plain::PlainRenderer;
@@ -28,10 +31,26 @@ fn main() -> std::process::ExitCode {
         }
     };
     let code = match cli.command {
+        Command::Demo(args) => demo(args),
         Command::Run(args) => runtime.block_on(run(args)),
         Command::Pack(PackCommand::Fetch(args)) => fetch(&args),
+        Command::Pack(PackCommand::Qualify(args)) => runtime.block_on(qualify(args)),
     };
     code.into()
+}
+
+fn demo(args: DemoArgs) -> ExitCode {
+    match context_yield::demo::run(args.into()) {
+        Ok(()) => ExitCode::Ok,
+        Err(error) => {
+            eprintln!("{} | {error}", context_yield::demo::BANNER);
+            if matches!(error, context_yield::demo::DemoError::Usage(_)) {
+                ExitCode::Usage
+            } else {
+                ExitCode::RunError
+            }
+        }
+    }
 }
 
 fn fetch(args: &FetchArgs) -> ExitCode {
@@ -61,6 +80,41 @@ fn fetch(args: &FetchArgs) -> ExitCode {
     }
 }
 
+/// Always uses the Docker backend: the checks run in isolated containers.
+async fn qualify(args: QualifyArgs) -> ExitCode {
+    let run_id = format!(
+        "qualify-{}-{:04x}",
+        chrono::Utc::now().format("%Y%m%dT%H%M%SZ"),
+        rand::random::<u16>()
+    );
+    let backend = context_yield::backend::build_backend(BackendKind::Docker, &run_id, 0);
+    let outcome = tokio::select! {
+        result = context_yield::qualify::qualify(&args, backend.as_ref()) => Some(result),
+        _ = tokio::signal::ctrl_c() => None,
+    };
+    match outcome {
+        Some(Ok(report)) => {
+            print!("{report}");
+            report.exit_code()
+        }
+        Some(Err(err)) => {
+            if matches!(err, RunError::Usage(_)) {
+                eprintln!("error: {err}");
+            } else {
+                eprintln!("{err}");
+            }
+            err.exit_code()
+        }
+        None => {
+            eprintln!("Cancelling; removing anything the checks created. No receipt was written.");
+            if let Err(err) = backend.shutdown().await {
+                eprintln!("cleanup failed: {err}");
+            }
+            ExitCode::RunError
+        }
+    }
+}
+
 async fn run(args: RunArgs) -> ExitCode {
     let cancel = CancellationToken::new();
     tokio::spawn(watch_ctrl_c(cancel.clone()));
@@ -68,6 +122,12 @@ async fn run(args: RunArgs) -> ExitCode {
     let render = tokio::spawn(async move {
         let mut renderer = PlainRenderer::new(std::io::stdout());
         while let Some(event) = rx.recv().await {
+            // All-skipped coverage is rendered with the configuration error on
+            // stderr below, using the report carried by that same error.
+            if matches!(&event, context_yield::events::RunEvent::Coverage { report } if report.qualified == 0)
+            {
+                continue;
+            }
             // A closed stdout must not stop the run; artifacts still get written.
             let _ = renderer.event(&event);
         }
@@ -84,6 +144,15 @@ async fn run(args: RunArgs) -> ExitCode {
             result.exit_code(args.blocking)
         }
         Err(err) => {
+            if let RunError::Pack(context_yield::error::PackError::NoQualifiedScenarios {
+                coverage,
+            }) = &err
+            {
+                let mut renderer = PlainRenderer::new(std::io::stderr());
+                let _ = renderer.event(&context_yield::events::RunEvent::Coverage {
+                    report: coverage.clone(),
+                });
+            }
             // Usage errors read like clap's; run errors stand on their own.
             if matches!(err, RunError::Usage(_)) {
                 eprintln!("error: {err}");

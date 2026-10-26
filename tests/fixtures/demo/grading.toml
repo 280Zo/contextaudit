@@ -1,0 +1,20 @@
+# MOCK DEMO — SYNTHETIC DATA. Invented identities, not qualification evidence.
+scenario_id = "demo-label-sort"
+assistant = "demo-scripted-assistant"
+model = "demo-scripted-model"
+
+[[checks]]
+name = "demo-functional"
+version = "demo-1"
+role = "functional"
+required = true
+image_digest = "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+tests_run = 3
+
+[[checks]]
+name = "demo-domain"
+version = "demo-1"
+role = "domain-outcome"
+required = true
+image_digest = "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+tests_run = 2

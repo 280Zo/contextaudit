@@ -1,0 +1,2 @@
+MOCK DEMO — SYNTHETIC DATA
+Illustrative baseline for sorting labels without mutation or duplicate removal. Only nine repeats are scripted, below the production evidence minimum.

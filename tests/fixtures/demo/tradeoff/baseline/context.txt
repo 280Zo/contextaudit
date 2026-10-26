@@ -1,0 +1,2 @@
+MOCK DEMO — SYNTHETIC DATA
+Illustrative baseline: describe a non-mutating label sort preserving duplicates. Metadata scripts 1,200 input and 200 output tokens.

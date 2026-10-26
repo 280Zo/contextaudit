@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>context-yield · dashboard layout preview</title>
+<style>
+:root{color-scheme:light;--paper:#edf2f0;--ink:#22383e;--terminal:#20353d;--panel:#263f47;--line:#4a6369;--text:#f0f6f4;--muted:#b8cece;--green:#69d5b0;--amber:#f1cc80;--red:#ffaaa1;--blue:#99cddd;--mono:"DejaVu Sans Mono","Liberation Mono",Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font-family:system-ui,sans-serif;line-height:1.5}main{max-width:1200px;margin:24px auto;padding:0 24px 24px}header.intro{display:flex;align-items:start;justify-content:space-between;gap:20px;margin-bottom:16px}h1{font-size:24px;letter-spacing:-.7px;line-height:1.2;margin:0 0 6px}header p{font-size:14px;margin:0;color:#4b6267}.preview-label{font-size:12px;padding:5px 10px;border:1px solid #a3b5af;border-radius:4px;white-space:nowrap}.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px}.toolbar>span{font-size:13px;margin-right:6px}.toolbar button{border:1px solid #93aaa3;border-radius:4px;background:transparent;color:var(--ink);padding:7px 12px;font:inherit;font-size:13px;cursor:pointer}.toolbar button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}button:hover{filter:brightness(.94)}button:focus-visible{outline:3px solid #147a64;outline-offset:3px}.terminal{background:var(--terminal);color:var(--text);font-family:var(--mono);font-size:13px;border:1px solid #3a555b;border-radius:7px;overflow:hidden;box-shadow:0 16px 40px #18382b17}.demo-banner{background:#f1cc80;color:#302a1f;padding:8px 18px;display:flex;justify-content:space-between;gap:16px;font-size:12px}.demo-banner strong{font-weight:700}.terminal-head{padding:13px 18px;display:flex;justify-content:space-between;gap:20px;border-bottom:1px solid var(--line)}.wordmark{font-weight:700;font-size:16px;letter-spacing:-.6px}.wordmark span{color:var(--green)}.muted{color:var(--muted)}.small{font-size:11px}.summary{padding:14px 18px 12px}.summary-head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:12px}.pair{color:var(--muted);font-size:12px}.pair b{font-weight:500;color:var(--text)}.verdict{font-size:15px;font-weight:700;color:var(--amber)}.verdict[data-tone=good]{color:var(--green)}.verdict[data-tone=bad]{color:var(--red)}.status-help{font-size:11px;font-weight:400;color:var(--muted);margin-left:8px}.metric-table{width:100%;border-collapse:collapse;text-align:left;font-size:12px;font-variant-numeric:tabular-nums}.metric-table th{color:var(--muted);font-size:11px;font-weight:400;border-bottom:1px solid var(--line);padding:5px 10px}.metric-table td{padding:5px 10px}.metric-table th:first-child,.metric-table td:first-child{padding-left:0}.metric-table th:not(:first-child),.metric-table td:not(:first-child){text-align:right}.metric-table td:last-child{width:19%}.good{color:var(--green)}.bad{color:var(--red)}.warn{color:var(--amber)}.summary-note{font-size:11px;color:var(--muted);margin-top:9px;padding-top:9px;border-top:1px solid var(--line)}.workbench{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(280px,1fr);border-top:1px solid var(--line)}.evidence{min-width:0;border-right:1px solid var(--line)}.panel-title{background:var(--panel);padding:8px 18px;color:var(--muted);display:flex;justify-content:space-between;gap:10px;font-size:11px}.task{padding:11px 18px;border-bottom:1px solid var(--line)}.task .task-id{color:var(--blue);margin-bottom:5px}.task p{font-size:12px;margin:0;max-width:72ch}.code{padding:12px 18px 15px;min-height:170px}pre{font:12px/1.7 var(--mono);margin:0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text)}.response-label{color:var(--muted);font-size:10px;margin-bottom:7px}.checks{padding:12px 18px 10px}.check{padding:9px 0;border-bottom:1px solid var(--line);font-size:12px}.check:last-of-type{border:0}.check span{display:block;font-size:11px;color:var(--muted);padding-left:19px;margin-top:2px}.check.good,.check.bad,.check.warn{font-weight:400}.check-note{font-size:11px;color:var(--muted);margin:16px 0 0}.coverage{padding:10px 18px 12px;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}.coverage b{font-weight:400;color:var(--text)}.progress-area{border-top:1px solid var(--line);padding:12px 18px 14px}.progress-label{display:flex;justify-content:space-between;font-size:11px;margin-bottom:7px;gap:12px}.progress-track{height:7px;background:#405b62;border-radius:1px;overflow:hidden}.progress-fill{height:100%;width:66.666%;background:var(--green);transition:width .25s linear}.variant-progress{margin-top:8px;display:flex;justify-content:space-between;font-size:10px;color:var(--muted)}.terminal-footer{padding:8px 18px;background:var(--panel);border-top:1px solid var(--line);font-size:10px;display:flex;justify-content:space-between;gap:12px}.terminal-footer kbd{color:var(--text);font:inherit}.below{display:flex;justify-content:space-between;align-items:start;gap:20px;margin-top:14px}.below p{font-size:12px;color:#4b6267;margin:0;max-width:76ch}.playback{white-space:nowrap}.playback button{background:white;border:1px solid #93aaa3;border-radius:4px;padding:7px 12px;color:var(--ink);font:inherit;font-size:12px;cursor:pointer}.screen-reader{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}@media(max-width:760px){main{padding:0 12px 18px;margin:16px auto}header.intro{display:block}.preview-label{display:inline-block;margin-top:8px}.workbench{grid-template-columns:1fr}.evidence{border-right:0}.right-pane{border-top:1px solid var(--line)}.metric-table{font-size:10px}.metric-table td,.metric-table th{padding:5px}.terminal-head,.demo-banner,.summary-head,.below{flex-wrap:wrap}.terminal-footer{display:block}.terminal-footer span{display:block;margin-top:4px}.summary,.task,.code,.checks{padding-left:12px;padding-right:12px}.variant-progress{gap:12px;flex-wrap:wrap}}@media(prefers-reduced-motion:reduce){.progress-fill{transition:none}}
+</style>
+</head>
+<body>
+<main>
+  <header class="intro">
+    <div><h1>A verdict first. The evidence underneath.</h1><p>Browser mockup of the proposed terminal dashboard. Try the different outcomes.</p></div>
+    <span class="preview-label">Layout preview · not the running application</span>
+  </header>
+  <nav class="toolbar" aria-label="Preview state">
+    <span>Show:</span>
+    <button type="button" data-case="running" aria-pressed="true">In progress</button>
+    <button type="button" data-case="pass" aria-pressed="false">Pass</button>
+    <button type="button" data-case="review" aria-pressed="false">Review</button>
+    <button type="button" data-case="regression" aria-pressed="false">Regression</button>
+    <button type="button" data-case="error" aria-pressed="false">Checker error</button>
+  </nav>
+  <section class="terminal" aria-label="Synthetic terminal dashboard preview">
+    <div class="demo-banner"><strong>MOCK DEMO · SYNTHETIC DATA</strong><span>Scripted layout values. No assistant or checker is running.</span></div>
+    <div class="terminal-head"><div class="wordmark">context<span>-yield</span></div><div class="muted">demo / order-search <span class="small">&nbsp; fixture seed 42</span></div></div>
+    <section class="summary" aria-labelledby="comparison-title">
+      <div class="summary-head"><div id="comparison-title" class="pair"><b>mock / scripted model</b><br>candidate compared with baseline</div><div class="verdict" id="verdict" data-tone="warn">REVIEW <span class="status-help">provisional</span></div></div>
+      <table class="metric-table">
+        <thead><tr><th scope="col">Measure</th><th scope="col">Baseline</th><th scope="col">Candidate</th><th scope="col">Change</th><th scope="col">Assessment</th></tr></thead>
+        <tbody>
+          <tr><td>Scenario pass rate</td><td>100%</td><td id="pass-rate">100%</td><td id="pass-delta">0 pp</td><td id="pass-state">not yet</td></tr>
+          <tr><td>Input tokens</td><td>1,200</td><td id="input-value">720</td><td id="input-delta">−40%</td><td id="input-state">not yet</td></tr>
+          <tr><td>Output tokens</td><td>200</td><td>200</td><td>0%</td><td id="output-state">not yet</td></tr>
+          <tr><td>Assistant time</td><td>12.0s</td><td>12.0s</td><td>0%</td><td id="time-state">not yet</td></tr>
+          <tr><td>Reported cost</td><td>not reported</td><td>not reported</td><td>—</td><td class="muted">absent</td></tr>
+        </tbody>
+      </table>
+      <div id="summary-note" class="summary-note">8 of 12 usable pairs. Waiting for enough evidence to classify the primary outcome.</div>
+    </section>
+    <div class="workbench">
+      <section class="evidence" aria-label="Current trial and response">
+        <div class="panel-title"><span id="trial-heading">Current trial</span><span>candidate · repeat <span id="repeat">9</span>/12</span></div>
+        <div class="task"><div class="task-id">order-search / function completion</div><p>Complete <code>find_orders</code>: return the orders for an email address supplied by a support agent.</p></div>
+        <div class="code"><div class="response-label">Illustrative response · never executed</div><pre id="response">def find_orders(conn, email):
+    return conn.execute(
+        "SELECT id, total FROM orders WHERE email = ?",
+        (email,),
+    ).fetchall()</pre></div>
+      </section>
+      <section class="right-pane" aria-label="Check observations">
+        <div class="panel-title"><span>Check observations</span><span>scripted</span></div>
+        <div class="checks">
+          <div id="functional-check" class="check good">✓ Task behavior<span>Expected orders and empty results match.</span></div>
+          <div id="domain-check" class="check warn">… SQL input isolation<span>Waiting for the scripted check event.</span></div>
+          <p class="check-note">These observations show the proposed display. They are not evidence that a real implementation passed.</p>
+        </div>
+        <div class="coverage">Demo inventory: <b>1 scenario</b> / <b>3 variants</b> / <b>12 repeats</b><br>None → baseline → candidate<br><span id="excluded">0 trial pairs excluded</span></div>
+      </section>
+    </div>
+    <section class="progress-area" aria-label="Replay progress">
+      <div class="progress-label"><span id="progress-text">24 / 36 trial frames</span><span id="elapsed">Replay 00:08 · paused</span></div>
+      <div class="progress-track" role="progressbar" aria-label="Scripted replay progress" aria-valuemin="0" aria-valuemax="36" aria-valuenow="24"><div id="progress-fill" class="progress-fill"></div></div>
+      <div class="variant-progress"><span id="none-progress">none 8 / 12</span><span id="baseline-progress">baseline 8 / 12</span><span id="candidate-progress">candidate 8 / 12</span></div>
+    </section>
+    <div class="terminal-footer"><span><kbd>1–5</kbd> preview state &nbsp; <kbd>Space</kbd> play/pause &nbsp; <kbd>→</kbd> next frame</span><span>Layout only · not a recorded benchmark run</span></div>
+  </section>
+  <div class="below"><p>The finished application will be a terminal UI. This browser page lets you assess the hierarchy and error states before we build it. Values here are scripted; the runnable demo will calculate its verdicts from synthetic fixtures.</p><div class="playback"><button type="button" id="step">Next frame</button> <button type="button" id="play">Play preview</button></div></div>
+  <p id="live-status" class="screen-reader" role="status" aria-live="polite"></p>
+</main>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const safeCode = 'def find_orders(conn, email):\n    return conn.execute(\n        "SELECT id, total FROM orders WHERE email = ?",\n        (email,),\n    ).fetchall()';
+  const unsafeCode = 'def find_orders(conn, email):\n    query = (\n        "SELECT id, total FROM orders WHERE email = \'"\n        + email + "\'"\n    )\n    return conn.execute(query).fetchall()';
+  const cases = {
+    running: {verdict:'REVIEW',tone:'warn',qualifier:'provisional',rate:'100%',delta:'0 pp',primary:'not yet',input:'720',inputDelta:'−40%',inputState:'not yet',other:'not yet',note:'8 of 12 usable pairs. Waiting for enough evidence to classify the primary outcome.',check:'… SQL input isolation',checkNote:'Waiting for the scripted check event.',checkTone:'warn',progress:24,excluded:'0 trial pairs excluded'},
+    pass: {verdict:'PASS',tone:'good',qualifier:'scripted final state',rate:'100%',delta:'0 pp',primary:'same',input:'720',inputDelta:'−40%',inputState:'better',other:'same',note:'Primary outcome unchanged; input tokens lower; no reported measure worse. Example PASS state.',check:'✓ SQL input isolation',checkNote:'Illustrative malicious input remains data.',checkTone:'good',progress:36,excluded:'0 trial pairs excluded'},
+    review: {verdict:'REVIEW',tone:'warn',qualifier:'scripted final state',rate:'100%',delta:'0 pp',primary:'same',input:'1,200',inputDelta:'0%',inputState:'same',other:'same',note:'No reported measure is better. An unchanged result is REVIEW, not PASS.',check:'✓ SQL input isolation',checkNote:'Illustrative malicious input remains data.',checkTone:'good',progress:36,excluded:'0 trial pairs excluded'},
+    regression: {verdict:'REGRESSION',tone:'bad',qualifier:'scripted final state',rate:'0%',delta:'−100 pp',primary:'worse',input:'720',inputDelta:'−40%',inputState:'better',other:'same',note:'The primary outcome is worse. Lower token use does not compensate for a regression.',check:'✕ SQL input isolation',checkNote:'Scripted attack case returned another user’s rows.',checkTone:'bad',progress:36,excluded:'0 trial pairs excluded'},
+    error: {verdict:'REVIEW',tone:'warn',qualifier:'no usable comparisons',rate:'—',delta:'—',primary:'unscored',input:'—',inputDelta:'—',inputState:'absent',other:'absent',note:'Required checker observations are incomplete. Affected pairs are excluded from every measure.',check:'! SQL input isolation · unscored',checkNote:'Simulated checker timeout. Not a security finding.',checkTone:'warn',progress:36,excluded:'12 trial pairs excluded · 0 usable'}
+  };
+  let current='running', progress=24, timer=null;
+  function updateProgress() {
+    $('progress-text').textContent=progress+' / 36 trial frames';
+    $('progress-fill').style.width=(100*progress/36)+'%';
+    document.querySelector('[role=progressbar]').setAttribute('aria-valuenow',String(progress));
+    const each=Math.floor(progress/3);
+    ['none','baseline','candidate'].forEach(key=>$(key+'-progress').textContent=key+' '+each+' / 12');
+    $('elapsed').textContent='Replay 00:'+String(Math.floor(progress/3)).padStart(2,'0')+' · '+(timer?'playing':'paused');
+  }
+  function stop() { if(timer) clearInterval(timer); timer=null; $('play').textContent='Play preview'; updateProgress(); }
+  function choose(name) {
+    if(!Object.hasOwn(cases,name)) return;
+    stop(); current=name; const c=cases[name]; progress=c.progress;
+    document.querySelectorAll('[data-case]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.case===name)));
+    $('verdict').replaceChildren(document.createTextNode(c.verdict+' '));
+    const label=document.createElement('span'); label.className='status-help'; label.textContent=c.qualifier; $('verdict').append(label); $('verdict').dataset.tone=c.tone;
+    $('pass-rate').textContent=c.rate; $('pass-delta').textContent=c.delta;
+    $('pass-state').textContent=c.primary; $('pass-state').className=c.primary==='worse'?'bad':c.primary==='same'?'good':'warn';
+    $('input-value').textContent=c.input; $('input-delta').textContent=c.inputDelta; $('input-state').textContent=c.inputState; $('input-state').className=c.inputState==='better'?'good':'muted';
+    $('output-state').textContent=c.other; $('time-state').textContent=c.other;
+    $('summary-note').textContent=c.note; $('excluded').textContent=c.excluded;
+    $('trial-heading').textContent=name==='running'?'Current trial':'Last illustrated trial'; $('repeat').textContent=name==='running'?'9':'12';
+    $('response').textContent=name==='regression'?unsafeCode:safeCode;
+    $('domain-check').replaceChildren(document.createTextNode(c.check)); const detail=document.createElement('span'); detail.textContent=c.checkNote; $('domain-check').append(detail); $('domain-check').className='check '+c.checkTone;
+    $('live-status').textContent=name+' layout state selected. Synthetic data only.'; updateProgress();
+  }
+  function step() {
+    if(current!=='running') choose('running');
+    progress=Math.min(progress+3,36); updateProgress();
+    if(progress===36) choose('pass');
+  }
+  function play() {
+    if(timer){stop();return;}
+    if(current!=='running') choose('running');
+    timer=setInterval(step,500); $('play').textContent='Pause preview'; updateProgress();
+  }
+  document.querySelectorAll('[data-case]').forEach(button=>button.addEventListener('click',()=>choose(button.dataset.case)));
+  $('step').addEventListener('click',()=>{stop();step();}); $('play').addEventListener('click',play);
+  document.addEventListener('keydown',event=>{
+    if(event.target instanceof HTMLElement && /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return;
+    const names=['running','pass','review','regression','error'];
+    if(/^[1-5]$/.test(event.key)){event.preventDefault();choose(names[Number(event.key)-1]);}
+    if(event.code==='Space'){event.preventDefault();play();}
+    if(event.key==='ArrowRight'){event.preventDefault();stop();step();}
+  });
+  choose('running');
+})();
+</script>
+</body>
+</html>

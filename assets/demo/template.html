@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>context-yield · interactive synthetic demo</title>
+<style>
+__APPROVED_STYLES__
+.toolbar select{font:inherit;font-size:13px;color:var(--ink);background:transparent;border:1px solid #93aaa3;border-radius:4px;padding:7px 10px;max-width:100%}
+.toolbar label{font-size:12px}.table-scroll{overflow-x:auto}.metric-table{min-width:640px}.metric-table td:last-child{width:auto}.task p{white-space:pre-wrap;overflow-wrap:anywhere}.checks{max-height:320px;overflow:auto}.check-note{margin-top:10px}.below a{color:#126c58}.summary-note{min-height:34px}.terminal-head .muted{overflow-wrap:anywhere}.toolbar select:focus-visible,.table-scroll:focus-visible{outline:3px solid #147a64;outline-offset:3px}
+</style>
+</head>
+<body>
+<main>
+  <header class="intro">
+    <div><h1>A verdict first. The evidence underneath.</h1><p>Explore the outcomes, then play or step through the same synthetic examples as the terminal demo.</p></div>
+    <span class="preview-label">Interactive browser demo · synthetic examples</span>
+  </header>
+  <nav class="toolbar" aria-label="Demo examples">
+    <span>Show:</span>
+    <button type="button" data-case="running" aria-pressed="true">In progress</button>
+    <button type="button" data-case="pass" aria-pressed="false">Pass</button>
+    <button type="button" data-case="review" aria-pressed="false">Review</button>
+    <button type="button" data-case="regression" aria-pressed="false">Regression</button>
+    <button type="button" data-case="error" aria-pressed="false">Checker error</button>
+    <label for="more-cases">More examples</label>
+    <select id="more-cases">
+      <option value="">Choose a case</option>
+      <option value="tradeoff">Tradeoff</option>
+      <option value="insufficient-evidence">Insufficient evidence</option>
+      <option value="contamination">Contamination</option>
+      <option value="unsupported-coverage">Unsupported coverage</option>
+      <option value="cancellation">Cancellation</option>
+    </select>
+  </nav>
+  <section class="terminal" aria-label="Synthetic dashboard replay">
+    <div class="demo-banner"><strong>MOCK DEMO — SYNTHETIC DATA</strong><span>No assistant or checker is running.</span></div>
+    <div class="terminal-head"><div class="wordmark">context<span>-yield</span></div><div class="muted" id="case-heading">Loading synthetic examples…</div></div>
+    <section class="summary" aria-labelledby="comparison-title">
+      <div class="summary-head"><div id="comparison-title" class="pair"></div><div class="verdict" id="verdict" data-tone="warn"></div></div>
+      <div class="table-scroll" tabindex="0" aria-label="Comparison measures; scroll horizontally on small screens">
+        <table class="metric-table">
+          <thead><tr><th scope="col">Measure</th><th scope="col">Baseline</th><th scope="col">Candidate</th><th scope="col">Change</th><th scope="col">95% interval</th><th scope="col">Margin</th><th scope="col">Assessment</th></tr></thead>
+          <tbody id="metric-rows"></tbody>
+        </table>
+      </div>
+      <div id="summary-note" class="summary-note"></div>
+    </section>
+    <div class="workbench">
+      <section class="evidence" aria-label="Task and scripted response">
+        <div class="panel-title"><span id="trial-heading">Current trial</span><span id="trial-detail"></span></div>
+        <div class="task"><div class="task-id" id="task-id"></div><p id="task"></p></div>
+        <div class="code"><div class="response-label">Scripted response · never executed</div><pre id="response"></pre></div>
+      </section>
+      <section class="right-pane" aria-label="Check observations">
+        <div class="panel-title"><span>Check observations</span><span>scripted</span></div>
+        <div class="checks">
+          <div id="check-results"></div>
+          <p class="check-note">Calculated comparisons of scripted observations. These are not independent check results or evidence that real context files help.</p>
+        </div>
+        <div class="coverage" id="coverage"></div>
+      </section>
+    </div>
+    <section class="progress-area" aria-label="Replay progress">
+      <div class="progress-label"><span id="progress-text"></span><span id="elapsed"></span></div>
+      <div class="progress-track" role="progressbar" aria-label="Synthetic trial progress" aria-valuemin="0" aria-valuemax="36" aria-valuenow="0"><div id="progress-fill" class="progress-fill"></div></div>
+      <div class="variant-progress"><span id="none-progress"></span><span id="baseline-progress"></span><span id="candidate-progress"></span></div>
+    </section>
+    <div class="terminal-footer"><span><kbd>1–5</kbd> example &nbsp; <kbd>Space</kbd> play/pause &nbsp; <kbd>→</kbd> next frame</span><span>Computed from synthetic fixtures · not a benchmark run</span></div>
+  </section>
+  <div class="below">
+    <p>The browser replays precomputed states from the terminal demo’s fixtures and calculation code. It needs no login, network, or installed application. <a href="prototype.html">Original illustrative prototype</a> is preserved for comparison.</p>
+    <div class="playback"><button type="button" id="step">Next frame</button> <button type="button" id="play">Play demo</button></div>
+  </div>
+  <p id="live-status" class="screen-reader" role="status" aria-live="polite"></p>
+  <noscript>This interactive synthetic demo needs JavaScript. No data is sent anywhere.</noscript>
+</main>
+<script id="demo-data" type="application/json">__CONTEXT_YIELD_DATA__</script>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  let bundle;
+  try {
+    bundle = JSON.parse($('demo-data').textContent);
+    if (bundle.schema !== 1 || bundle.synthetic !== true || !Array.isArray(bundle.cases) || bundle.cases.length !== 9) throw new Error('invalid bundle');
+  } catch (_) {
+    $('summary-note').textContent = 'Demo data is unavailable. No comparison is shown.';
+    $('play').disabled = $('step').disabled = true;
+    return;
+  }
+  const cases = new Map(bundle.cases.map(c => [c.id, c]));
+  const buttons = {running:'improvement',pass:'improvement',review:'unchanged',regression:'regression',error:'checker-error'};
+  let selected = cases.get('improvement'), cursor = 0, timer = null;
+  const tone = value => value === 'better' ? 'good' : value === 'worse' ? 'bad' : value === 'inconclusive' ? 'warn' : value === 'absent' ? 'muted' : '';
+  const node = (tag, text, cls) => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    if (cls) el.className = cls;
+    return el;
+  };
+  function progressText(frame) {
+    $('elapsed').textContent = `Frame ${cursor + 1} / ${selected.frames.length} · ${timer ? 'playing' : 'paused'}`;
+    const total = frame.scheduled, done = frame.counts.total;
+    $('progress-text').textContent = total ? `${done} / ${total} trials · ${Math.min(100, Math.floor(100 * done / total))}%` : 'No trials scheduled';
+    $('progress-fill').style.width = `${total ? Math.min(100, 100 * done / total) : 0}%`;
+    const track = document.querySelector('[role=progressbar]');
+    track.setAttribute('aria-valuemax', String(total || 1));
+    track.setAttribute('aria-valuenow', String(Math.min(done, total)));
+    ['none','baseline','candidate'].forEach((key, i) => {
+      $(key + '-progress').textContent = `${key} ${frame.per_variant[i]} / ${Math.ceil(total / 3)}`;
+    });
+  }
+  function render() {
+    const f = selected.frames[cursor];
+    document.documentElement.dataset.demoCase = selected.id;
+    document.documentElement.dataset.demoFrame = String(cursor);
+    $('case-heading').textContent = `demo / ${selected.id} · seed ${bundle.seed}`;
+    const headline = f.verdict ? f.verdict.toUpperCase() : f.phase === 'skipped' ? 'NOT RUN' : 'WAITING';
+    const qualifier = f.phase === 'cancelled' ? 'cancelled / incomplete' : f.phase === 'skipped' ? 'unsupported coverage' : f.phase;
+    $('verdict').replaceChildren(document.createTextNode(headline + ' '), node('span', qualifier, 'status-help'));
+    $('verdict').dataset.tone = f.verdict === 'regression' ? 'bad' : f.verdict === 'pass' && f.complete ? 'good' : 'warn';
+    $('comparison-title').replaceChildren(node('b', f.pair_label || 'Synthetic replay'));
+    if (f.verdict) $('comparison-title').append(document.createElement('br'), document.createTextNode('candidate compared with baseline'));
+    const rows = (f.rows || []).map(row => {
+      const tr = document.createElement('tr');
+      [row.label,row.baseline,row.candidate,row.change,row.interval,row.margin,row.assessment].forEach((text, i) => tr.append(node('td', text, i === 6 ? tone(row.assessment) : '')));
+      return tr;
+    });
+    if (!rows.length) {
+      const row = document.createElement('tr'), cell = node('td', f.phase === 'skipped' ? 'No supported comparison in this synthetic example.' : 'Waiting for comparison evidence.');
+      cell.colSpan = 7; row.append(cell); rows.push(row);
+    }
+    $('metric-rows').replaceChildren(...rows);
+    const absent = (f.unreported || []).map(name => `${name} not reported (absent)`).join('; ');
+    const reasons = f.reasons.length ? ' · ' + f.reasons.join('; ') : '';
+    $('summary-note').textContent = `${f.pairs} usable pairs${reasons}${absent ? '. ' + absent : ''}`;
+    $('trial-heading').textContent = f.complete ? 'Last scripted trial' : f.phase === 'cancelled' ? 'Replay cancelled' : 'Current trial';
+    $('trial-detail').textContent = f.trial || 'No trial in flight';
+    $('task-id').textContent = 'Original demonstration fixture';
+    $('task').textContent = f.preview_visible ? selected.task : f.phase === 'cancelled' ? 'Pending preview cleared on cancellation.' : 'Waiting for the task preview.';
+    $('response').textContent = f.preview_visible ? selected.response : 'No response preview.';
+    const checks = f.checks.map(line => {
+      const split = line.indexOf(' — '), head = split < 0 ? line : line.slice(0, split), detail = split < 0 ? '' : line.slice(split + 3);
+      const status = head.endsWith(': Pass') ? ['✓ ', 'good'] : head.endsWith(': Fail') ? ['✕ ', 'bad'] : ['! ', 'warn'];
+      const check = node('div', status[0] + head, 'check ' + status[1]);
+      if (detail) check.append(node('span', detail));
+      return check;
+    });
+    if (!checks.length) checks.push(node('div', 'No check observations yet.', 'check muted'));
+    if (f.error) checks.push(node('div', 'Error/unscored: ' + f.error, 'check warn'));
+    f.skipped.forEach(([id, reason]) => checks.push(node('div', `Skipped ${id}: ${reason}`, 'check warn')));
+    $('check-results').replaceChildren(...checks);
+    const excluded = Math.max(0, Math.min(f.per_variant[1], f.per_variant[2]) - f.pairs);
+    $('coverage').replaceChildren(
+      document.createTextNode(`Demo inventory: 3 variants / ${Math.ceil(f.scheduled / 3)} repeats`), document.createElement('br'),
+      document.createTextNode(`${excluded} candidate pairs excluded · errors ${f.counts.error} · contaminated ${f.counts.contaminated} · skipped ${f.skipped.length}`)
+    );
+    progressText(f);
+  }
+  function stop() {
+    if (timer !== null) window.clearInterval(timer);
+    timer = null;
+    $('play').textContent = 'Play demo';
+  }
+  function choose(id, button) {
+    if (!cases.has(id)) return;
+    stop(); selected = cases.get(id);
+    cursor = button === 'running' ? selected.frames.findIndex(f => f.counts.total === 24) : selected.frames.length - 1;
+    if (cursor < 0) cursor = 0;
+    document.querySelectorAll('button[data-case]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.case === button)));
+    $('more-cases').value = button ? '' : id;
+    render();
+    $('live-status').textContent = `${selected.id} selected. Synthetic data only.`;
+  }
+  function step() {
+    stop();
+    cursor = cursor >= selected.frames.length - 1 ? 0 : cursor + 1;
+    render();
+  }
+  function play() {
+    if (timer !== null) { stop(); render(); return; }
+    if (cursor >= selected.frames.length - 1) cursor = 0;
+    timer = window.setInterval(() => {
+      cursor = Math.min(cursor + 1, selected.frames.length - 1);
+      if (cursor === selected.frames.length - 1) stop();
+      render();
+    }, 250);
+    $('play').textContent = 'Pause demo';
+    render();
+  }
+  document.querySelectorAll('button[data-case]').forEach(el => el.addEventListener('click', () => choose(buttons[el.dataset.case], el.dataset.case)));
+  $('more-cases').addEventListener('change', event => { if (event.target.value) choose(event.target.value, null); });
+  $('step').addEventListener('click', step);
+  $('play').addEventListener('click', play);
+  document.addEventListener('keydown', event => {
+    if (event.target instanceof Element && event.target.closest('button,select,a,input,textarea')) return;
+    const names = ['running','pass','review','regression','error'];
+    if (/^[1-5]$/.test(event.key)) { event.preventDefault(); const name = names[Number(event.key)-1]; choose(buttons[name], name); }
+    if (event.code === 'Space') { event.preventDefault(); play(); }
+    if (event.key === 'ArrowRight') { event.preventDefault(); step(); }
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { stop(); render(); } });
+  choose('improvement', 'running');
+})();
+</script>
+</body>
+</html>

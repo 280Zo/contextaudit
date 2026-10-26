@@ -193,6 +193,41 @@ fn current_writer_roundtrip_has_one_schema_and_separate_timing_usage() {
 }
 
 #[test]
+fn duplicate_trial_rows_are_rejected_instead_of_overwriting_pair_evidence() {
+    let dir = current();
+    let path = dir.path().join("trials.jsonl");
+    let original = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(path, format!("{original}{original}")).unwrap();
+    assert!(read_run(dir.path()).is_err());
+}
+
+#[test]
+fn incomplete_check_test_counts_remain_inspectable_with_completed_results() {
+    let dir = current();
+    let path = dir.path().join("trials.jsonl");
+    let original = std::fs::read_to_string(&path).unwrap();
+    let mut partial: TrialRecord = serde_json::from_str(&original).unwrap();
+    partial.trial_index += 1;
+    partial.outcome = context_yield::trial::Outcome::Error;
+    partial.checks[0].status = context_yield::check::CheckStatus::Unscored;
+    partial.checks[0].tests_run = Some(0);
+    std::fs::write(
+        path,
+        format!("{original}{}\n", serde_json::to_string(&partial).unwrap()),
+    )
+    .unwrap();
+    let ReadRun::Current(read) =
+        read_run(dir.path()).expect("partial checks must not erase usable evidence")
+    else {
+        panic!("current run expected")
+    };
+    assert_eq!(read.trials.len(), 2);
+    assert_eq!(read.trials[0].checks[0].tests_run, Some(1));
+    assert_eq!(read.trials[1].checks[0].tests_run, Some(0));
+    assert_eq!(read.trials[1].outcome, context_yield::trial::Outcome::Error);
+}
+
+#[test]
 fn unknown_and_mixed_versions_in_valid_artifacts_are_rejected() {
     for file in ["manifest.json", "summary.json", "trials.jsonl"] {
         for schema in [1, 3, 999] {

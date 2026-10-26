@@ -184,10 +184,27 @@ pub enum PackError {
     Dataset { line: usize, reason: &'static str },
 }
 
+/// Fixed public errors from preparing an isolated checker request.
+#[derive(Debug, thiserror::Error)]
+pub enum EvaluationError {
+    #[error("invalid checker request: {0}")]
+    InvalidRequest(&'static str),
+    #[error("checker request exceeds 1 MiB")]
+    RequestTooLarge,
+}
+
 /// Errors from a trial backend. Messages name paths, images and operations,
 /// never file contents or process output.
 #[derive(Debug, thiserror::Error)]
 pub enum BackendError {
+    #[error("this backend cannot run independent checks")]
+    EvaluationUnsupported,
+    #[error("independent check could not run: {0}")]
+    Evaluation(&'static str),
+    #[error("independent check cleanup failed; captured results must remain unscored")]
+    EvaluationCleanup {
+        execution: Box<crate::evaluation::EvaluationExecution>,
+    },
     #[error("Docker is not available: {0}")]
     Unavailable(String),
     #[error("image {0:?} needs a name and a sha256 digest")]
@@ -269,7 +286,7 @@ impl RunError {
     /// The process exit code for this error.
     pub fn exit_code(&self) -> ExitCode {
         match self {
-            Self::Usage(_) => ExitCode::Usage,
+            Self::Usage(_) | Self::Pack(PackError::NoQualifiedScenarios { .. }) => ExitCode::Usage,
             _ => ExitCode::RunError,
         }
     }

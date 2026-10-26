@@ -28,6 +28,25 @@ pub struct ExecResult {
 /// Where trials run. One backend serves a whole run.
 #[async_trait]
 pub trait Backend: Send + Sync {
+    async fn evaluate(
+        &self,
+        _request: &crate::evaluation::EvaluationRequest,
+    ) -> Result<crate::evaluation::EvaluationExecution, BackendError> {
+        Err(BackendError::EvaluationUnsupported)
+    }
+    fn supports_evaluation(&self) -> bool {
+        false
+    }
+    /// Confirms, before a run starts, that every image the independent checks
+    /// need is already present. Never downloads. With nothing to check it
+    /// succeeds; a backend that cannot run checks refuses when images are named.
+    async fn prepare_evaluation(&self, images: &[String]) -> Result<(), BackendError> {
+        if images.is_empty() {
+            Ok(())
+        } else {
+            Err(BackendError::EvaluationUnsupported)
+        }
+    }
     async fn check_available(&self) -> Result<(), BackendError>;
     async fn prepare_image(&self, image: &ImageRef) -> Result<(), BackendError>;
     async fn acquire(&self, image: &ImageRef) -> Result<Box<dyn Sandbox>, BackendError>;
@@ -83,7 +102,11 @@ pub(crate) struct CappedBuf {
 
 impl CappedBuf {
     pub fn push(&mut self, bytes: &[u8]) {
-        let room = MAX_OUTPUT_BYTES - self.data.len();
+        self.push_limited(bytes, MAX_OUTPUT_BYTES);
+    }
+
+    pub(crate) fn push_limited(&mut self, bytes: &[u8], limit: usize) {
+        let room = limit.saturating_sub(self.data.len());
         if bytes.len() > room {
             self.truncated = true;
         }

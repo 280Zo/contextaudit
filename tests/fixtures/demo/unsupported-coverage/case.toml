@@ -1,0 +1,4 @@
+intended_context_name = "AGENTS.md"
+planned_repeats = 0
+repeats = 0
+skipped_reason = "Synthetic scenario has no supported qualified coverage; no trials scheduled"

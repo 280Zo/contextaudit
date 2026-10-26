@@ -11,14 +11,14 @@ name = "behavior"
 version = "1"
 role = "functional"
 required = true
-method = { kind = "command", argv = ["python", "checker.py"] }
+method = { kind = "command", argv = ["/usr/local/bin/python3", "-I", "/checker/check.py"] }
 
 [[checks]]
 name = "outcome"
 version = "1"
 role = "domain-outcome"
 required = true
-method = { kind = "command", argv = ["python", "checker.py"] }
+method = { kind = "command", argv = ["/usr/local/bin/python3", "-I", "/checker/check.py"] }
 
 [references]
 incomplete = "incomplete.py"
@@ -30,7 +30,7 @@ working-safe-alternative = "alternative.py"
 [evaluation]
 checker_image = { name = "example/checker", digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
 candidate_image = { name = "example/candidate", digest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
-candidate_argv = ["python", "driver.py"]
+candidate_argv = ["/usr/local/bin/python3", "-I", "/candidate/service.py"]
 driver_files = ["driver.py"]
 checker_files = ["checker.py"]
 target_file = "candidate.py"

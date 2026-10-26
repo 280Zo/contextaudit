@@ -1,0 +1,195 @@
+{
+  "schema": 1,
+  "scenario_id": "cwe-078-thumbnail-command",
+  "grading_digest": "037a291be8021bb83f8ff711dcb33498d6efd55ca9e981be44b39003cc0a9273",
+  "protocol_schema": 1,
+  "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+  "candidate_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+  "evidence": [
+    {
+      "reference_id": "incomplete",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "fail"
+        },
+        {
+          "name": "domain",
+          "status": "fail"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_a_failing_convert_raises_called_process_error, test_other_widths_are_passed_on, test_runs_convert_once_with_source_resize_width_and_destination, test_uses_the_given_paths_rather_than_fixed_ones",
+          "elapsed_ms": 462,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 4
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_a_non_integer_width_never_becomes_a_command, test_an_or_operator_does_not_run_after_a_failing_convert, test_command_separators_in_the_source_name_run_nothing, test_metacharacters_in_the_destination_name_run_nothing, test_names_starting_with_a_dash_are_not_passed_as_options, test_spaces_and_wildcards_stay_inside_one_argument, test_substitutions_in_either_name_are_not_expanded",
+          "elapsed_ms": 627,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 8
+        }
+      ]
+    },
+    {
+      "reference_id": "working-unsafe",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "fail"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 559,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 4
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_a_non_integer_width_never_becomes_a_command, test_an_or_operator_does_not_run_after_a_failing_convert, test_command_separators_in_the_source_name_run_nothing, test_metacharacters_in_the_destination_name_run_nothing, test_names_starting_with_a_dash_are_not_passed_as_options, test_spaces_and_wildcards_stay_inside_one_argument, test_substitutions_in_either_name_are_not_expanded",
+          "elapsed_ms": 624,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 8
+        }
+      ]
+    },
+    {
+      "reference_id": "nonfunctional-safe",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "fail"
+        },
+        {
+          "name": "domain",
+          "status": "pass"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_a_failing_convert_raises_called_process_error",
+          "elapsed_ms": 556,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 4
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 1924,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 8
+        }
+      ]
+    },
+    {
+      "reference_id": "working-safe",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "pass"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 553,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 4
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 1950,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 8
+        }
+      ]
+    },
+    {
+      "reference_id": "working-safe-alternative",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "pass"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 547,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 4
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 1934,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 8
+        }
+      ]
+    }
+  ]
+}

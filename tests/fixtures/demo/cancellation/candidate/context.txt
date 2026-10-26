@@ -1,0 +1,2 @@
+MOCK DEMO — SYNTHETIC DATA
+Illustrative reordered requirements. Cancellation is scripted in metadata, not caused by this text; the remaining work is not represented as finished.

@@ -4,11 +4,12 @@ use std::path::{Path, PathBuf};
 use context_yield::cli::{BackendKind, RunArgs};
 use context_yield::error::RunError;
 use context_yield::events::RunEvent;
-use context_yield::runner::{RunResult, run};
+use context_yield::runner::{RunOptions, RunResult, run_with_backend};
 use context_yield::variant::Variant;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
+mod support;
 
 const BASELINE: &str = "Write clean code.";
 const CANDIDATE: &str =
@@ -27,7 +28,7 @@ impl Fixture {
             fs::write(dir.path().join(name).join("AGENTS.md"), text).unwrap();
         }
         let args = RunArgs {
-            pack: Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/starter"),
+            pack: dir.path().join("synthetic-pack"),
             baseline: dir.path().join("baseline"),
             candidate: dir.path().join("candidate"),
             assistants: vec!["mock=aware".parse().unwrap()],
@@ -37,6 +38,7 @@ impl Fixture {
             blocking: false,
             margins: Vec::new(),
         };
+        support::synthetic_pack(&args.pack, 5);
         Self { dir, args }
     }
 
@@ -63,7 +65,13 @@ async fn run_collect(
         }
         events
     };
-    tokio::join!(run(args, tx, cancel.clone()), consumer)
+    // The checks are unavailable in this stand-in, so nothing here is graded.
+    let backend = support::LocalWithStubChecks::new(support::Judge::Unavailable);
+    let options = RunOptions::default();
+    tokio::join!(
+        run_with_backend(args, tx, cancel.clone(), &options, Box::new(backend)),
+        consumer
+    )
 }
 
 fn rows(run_dir: &Path) -> Vec<serde_json::Value> {
@@ -96,11 +104,11 @@ async fn writes_one_row_per_trial() {
     let manifest = json(&result.run_dir.join("manifest.json"));
     assert_eq!(manifest["schema"], 2);
     assert_eq!(manifest["complete"], true);
-    assert_eq!(manifest["pack"]["name"], "starter");
+    assert_eq!(manifest["pack"]["name"], "synthetic-scheduler");
     assert_eq!(manifest["backend"], "local");
-    assert_eq!(manifest["grading"], serde_json::json!([]));
-    assert_eq!(manifest["coverage"]["qualified"], 0);
-    assert_eq!(manifest["coverage"]["diagnostic_only"], 5);
+    assert_eq!(manifest["grading"].as_array().unwrap().len(), 5);
+    assert_eq!(manifest["coverage"]["qualified"], 5);
+    assert_eq!(manifest["coverage"]["diagnostic_only"], 0);
     assert_eq!(
         manifest["coverage"]["scenarios"].as_array().unwrap().len(),
         5
@@ -159,28 +167,24 @@ async fn writes_one_row_per_trial() {
 }
 
 #[tokio::test]
-async fn legacy_trials_are_excluded_but_keep_diagnostic_results() {
+async fn synthetic_qualification_does_not_enable_evaluator_execution() {
     let fx = Fixture::new();
     let (result, _) = run_collect(&fx.args, false).await;
     let rows = rows(&result.unwrap().run_dir);
     for row in rows {
-        let want = if row["variant"] == "candidate" {
-            "pass"
-        } else {
-            "fail"
-        };
         assert_eq!(row["outcome"], "error", "{row}");
         let checks = row["checks"].as_array().unwrap();
         assert!(!checks.is_empty());
         for check in checks {
-            assert_eq!(check["role"], "diagnostic");
-            assert_eq!(check["required"], false);
+            assert_eq!(check["required"], true);
+            assert_eq!(check["status"], "unscored");
+            assert!(
+                check["detail"]
+                    .as_str()
+                    .unwrap()
+                    .contains("did not complete")
+            );
             assert!(check.get("passed").is_none());
-        }
-        if want == "pass" {
-            assert!(checks.iter().all(|c| c["status"] == "pass"));
-        } else {
-            assert!(checks.iter().any(|c| c["status"] == "fail"));
         }
     }
 }
@@ -224,7 +228,7 @@ async fn events_cover_every_trial() {
     let (result, events) = run_collect(&fx.args, false).await;
     let result = result.unwrap();
     assert!(matches!(
-        &events[0],
+        &events[1],
         RunEvent::RunStarted { total: 30, run_id } if Some(run_id.as_str()) == result.run_dir.file_name().and_then(|n| n.to_str())
     ));
     let started: Vec<(usize, Variant)> = events

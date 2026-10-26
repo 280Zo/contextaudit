@@ -1,5 +1,7 @@
 //! Runs each trial in a fresh, network-less Docker container.
 
+mod evaluation;
+
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -57,6 +59,10 @@ struct Shared {
     pools: Mutex<HashMap<String, Pool>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
     closed: AtomicBool,
+    evaluation_used: AtomicBool,
+    evaluation_cleanup_failed: AtomicBool,
+    #[cfg(test)]
+    evaluation_daemon: Mutex<Option<Arc<dyn evaluation::EvaluationDaemon>>>,
     #[cfg(test)]
     label_sweep: Mutex<Option<tests::LabelSweep>>,
 }
@@ -218,6 +224,20 @@ impl DockerBackend {
 
 #[async_trait]
 impl Backend for DockerBackend {
+    async fn evaluate(
+        &self,
+        request: &crate::evaluation::EvaluationRequest,
+    ) -> Result<crate::evaluation::EvaluationExecution, BackendError> {
+        evaluation::evaluate_pair(self, request).await
+    }
+
+    fn supports_evaluation(&self) -> bool {
+        true
+    }
+
+    async fn prepare_evaluation(&self, images: &[String]) -> Result<(), BackendError> {
+        evaluation::check_images(self, images).await
+    }
     async fn check_available(&self) -> Result<(), BackendError> {
         let docker = self.client()?;
         match tokio::time::timeout(PING_TIMEOUT, docker.ping()).await {
@@ -279,7 +299,20 @@ impl Backend for DockerBackend {
             let _ = handle.await;
         }
         lock(&self.shared.pools).clear();
-        self.remove_labeled(docker).await
+        let containers = self.remove_labeled(docker).await;
+        let networks = if self.shared.evaluation_used.load(Ordering::SeqCst) {
+            evaluation::daemon(self)?.sweep_networks(&self.run_id).await
+        } else {
+            Ok(())
+        };
+        containers?;
+        networks?;
+        if self.shared.evaluation_cleanup_failed.load(Ordering::SeqCst) {
+            return Err(BackendError::Evaluation(
+                "cleanup failed during an evaluation",
+            ));
+        }
+        Ok(())
     }
 
     fn isolates(&self) -> bool {
@@ -478,10 +511,17 @@ fn image_ref(image: &ImageRef) -> Result<String, BackendError> {
 /// A tar archive, extracted at `/`, holding `work/` and every staged file
 /// under it, owned by nobody (65534). Folders are 0755, files 0644.
 fn build_tar(files: &[StagedFile]) -> Result<Vec<u8>, BackendError> {
-    let mut dirs = BTreeSet::from(["work".to_owned()]);
+    build_tar_at("work", files)
+}
+
+fn build_tar_at(root: &str, files: &[StagedFile]) -> Result<Vec<u8>, BackendError> {
+    if !matches!(root, "work" | "candidate" | "checker" | "input") {
+        return Err(BackendError::Evaluation("invalid staging root"));
+    }
+    let mut dirs = BTreeSet::from([root.to_owned()]);
     for file in files {
         check_rel_path(&file.rel_path)?;
-        let mut dir = String::from("work");
+        let mut dir = root.to_owned();
         if let Some((parents, _)) = file.rel_path.rsplit_once('/') {
             for part in parents.split('/') {
                 dir.push('/');
@@ -510,12 +550,12 @@ fn build_tar(files: &[StagedFile]) -> Result<Vec<u8>, BackendError> {
         builder
             .append_data(
                 &mut header,
-                format!("work/{}", file.rel_path),
+                format!("{root}/{}", file.rel_path),
                 file.contents.as_slice(),
             )
             .map_err(tar_err(&file.rel_path))?;
     }
-    builder.into_inner().map_err(tar_err("work"))
+    builder.into_inner().map_err(tar_err(root))
 }
 
 fn header(kind: tar::EntryType, mode: u32, size: u64) -> tar::Header {

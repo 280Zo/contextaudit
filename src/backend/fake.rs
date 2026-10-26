@@ -10,10 +10,26 @@ use async_trait::async_trait;
 use super::{Backend, ExecResult, Sandbox};
 use crate::assistant::{ImageRef, Invocation, StagedFile};
 use crate::error::BackendError;
+use crate::evaluation::{EvaluationExecution, EvaluationRequest};
+
+/// Full inert request snapshot, with structured metadata encoded as JSON.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EvaluationCall {
+    pub scenario_id: String,
+    pub grading_digest: String,
+    pub candidate_files: Vec<StagedFile>,
+    pub checker_files: Vec<StagedFile>,
+    pub driver_files: Vec<StagedFile>,
+    pub checks_json: String,
+    pub evaluation_json: String,
+}
 
 /// One recorded backend call. `sandbox` numbers sandboxes from 0 in acquire order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FakeCall {
+    Evaluate {
+        request: Box<EvaluationCall>,
+    },
     PrepareImage(ImageRef),
     Acquire {
         sandbox: usize,
@@ -34,12 +50,20 @@ pub enum FakeCall {
     Shutdown,
 }
 
+/// How a scripted evaluation can fail instead of returning results.
+#[derive(Debug)]
+enum FakeEvaluationFailure {
+    Error(String),
+    CleanupFailed(EvaluationExecution),
+}
+
 /// A scripted exec outcome: a result, or an error with this message.
 pub type FakeStep = Result<ExecResult, String>;
 
 #[derive(Debug, Default)]
 struct State {
     script: VecDeque<FakeStep>,
+    evaluations: VecDeque<Result<EvaluationExecution, FakeEvaluationFailure>>,
     calls: Vec<FakeCall>,
     sandboxes: usize,
 }
@@ -78,6 +102,23 @@ impl FakeBackend {
         self.lock().script.push_back(Err(message.to_owned()));
     }
 
+    pub fn push_evaluation_result(&self, result: EvaluationExecution) {
+        self.lock().evaluations.push_back(Ok(result));
+    }
+
+    pub fn push_evaluation_error(&self, message: &str) {
+        self.lock()
+            .evaluations
+            .push_back(Err(FakeEvaluationFailure::Error(message.to_owned())));
+    }
+
+    /// The checks finished and returned results, but removing the environments failed.
+    pub fn push_evaluation_cleanup_failure(&self, result: EvaluationExecution) {
+        self.lock()
+            .evaluations
+            .push_back(Err(FakeEvaluationFailure::CleanupFailed(result)));
+    }
+
     /// A successful result with this stdout, exit code 0 and 1 ms elapsed.
     pub fn ok_result(stdout: &str) -> ExecResult {
         ExecResult {
@@ -107,6 +148,47 @@ fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
 
 #[async_trait]
 impl Backend for FakeBackend {
+    fn supports_evaluation(&self) -> bool {
+        true
+    }
+
+    async fn prepare_evaluation(&self, _images: &[String]) -> Result<(), BackendError> {
+        Ok(())
+    }
+
+    async fn evaluate(
+        &self,
+        request: &EvaluationRequest,
+    ) -> Result<EvaluationExecution, BackendError> {
+        let prepared = crate::evaluation::request::prepare_request(request)?;
+        let request = prepared.request;
+        let recorded = EvaluationCall {
+            checks_json: serde_json::to_string(&request.checks).expect("check specs serialize"),
+            evaluation_json: serde_json::to_string(&request.evaluation)
+                .expect("evaluation specs serialize"),
+            scenario_id: request.scenario_id,
+            grading_digest: request.grading_digest,
+            candidate_files: request.candidate.files,
+            checker_files: request.checker_files,
+            driver_files: request.driver_files,
+        };
+        let mut state = self.lock();
+        state.calls.push(FakeCall::Evaluate {
+            request: Box::new(recorded),
+        });
+        match state.evaluations.pop_front() {
+            Some(Ok(result)) => Ok(result),
+            Some(Err(FakeEvaluationFailure::Error(message))) => Err(BackendError::Exec(message)),
+            Some(Err(FakeEvaluationFailure::CleanupFailed(execution))) => {
+                Err(BackendError::EvaluationCleanup {
+                    execution: Box::new(execution),
+                })
+            }
+            None => Err(BackendError::Evaluation(
+                "fake backend has no scripted evaluation left",
+            )),
+        }
+    }
     async fn check_available(&self) -> Result<(), BackendError> {
         Ok(())
     }

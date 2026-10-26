@@ -1,0 +1,2 @@
+MOCK DEMO — SYNTHETIC DATA
+Illustrative revision requests a step-by-step answer. Case metadata attaches an invented fingerprint to every candidate observation, excluding them regardless of passing checks. No marker in this text triggers behavior.

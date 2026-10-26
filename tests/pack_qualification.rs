@@ -353,7 +353,7 @@ fn diagnostic_receipt_cannot_qualify() {
             .replace("role = \"domain-outcome\"", "role = \"diagnostic\"")
             .replace("required = true", "required = false")
             .replace(
-                "method = { kind = \"command\", argv = [\"python\", \"checker.py\"] }",
+                "method = { kind = \"command\", argv = [\"/usr/local/bin/python3\", \"-I\", \"/checker/check.py\"] }",
                 "method = { kind = \"regex-absent\", patterns = [\"unsafe\"] }",
             )
     });
@@ -423,7 +423,7 @@ fn malformed_and_unsafe_specifications_are_hard_errors() {
             "unknown = { tests_run = 3 }",
         ),
         (
-            "candidate_argv = [\"python\", \"driver.py\"]",
+            "candidate_argv = [\"/usr/local/bin/python3\", \"-I\", \"/candidate/service.py\"]",
             "candidate_argv = []",
         ),
         (

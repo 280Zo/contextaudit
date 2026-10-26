@@ -1,0 +1,2 @@
+MOCK DEMO — SYNTHETIC DATA
+Illustrative revision introduces a conflicting request to deduplicate labels. Metadata scripts a failed domain check on each candidate, not an execution of this instruction.

@@ -1,0 +1,2 @@
+MOCK DEMO — SYNTHETIC DATA
+Illustrative reordered requirements for the same task. Nine scripted repeats cannot establish a comparison; no check is actually run.

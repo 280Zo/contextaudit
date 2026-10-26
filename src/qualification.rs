@@ -75,7 +75,7 @@ pub struct CoverageReport {
 }
 
 /// Adapter and request protocol revisions are part of every input identity.
-pub const ADAPTER_VERSION: &str = "context-yield-pack-adapter-2";
+pub const ADAPTER_VERSION: &str = "context-yield-pack-adapter-3";
 pub const PROTOCOL_SCHEMA: u32 = 1;
 
 pub fn grading_digest(scenario: &Scenario) -> String {
@@ -89,6 +89,11 @@ pub fn grading_digest(scenario: &Scenario) -> String {
     };
     append(b"adapter", ADAPTER_VERSION.as_bytes());
     append(b"protocol", &PROTOCOL_SCHEMA.to_be_bytes());
+    // The shipped checker/service scripts are part of every grading identity.
+    append(
+        b"adapter-scripts",
+        crate::evaluation::adapters::fingerprint().as_bytes(),
+    );
     let mut checks: Vec<_> = scenario.checks.iter().collect();
     checks.sort_by(|a, b| a.name.cmp(&b.name));
     // These types contain no fallible JSON values. Do not hash derived state or

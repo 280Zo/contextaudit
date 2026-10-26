@@ -1,0 +1,538 @@
+//! Pure verdict-first drawing of [`DashboardState`]. No terminal I/O, clock or
+//! statistics: everything shown is read from state, and every string taken
+//! from raw summary or record fields passes through `display_text` first.
+
+pub(crate) mod measures;
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Cell, Gauge, Paragraph, Row, Table, Wrap};
+
+use self::measures::{Measure, measures};
+use super::DashboardState;
+use crate::demo::BANNER;
+use crate::measure::Change;
+use crate::trial::TrialRecord;
+use crate::variant::Variant;
+use crate::verdict::{PairSummary, Verdict};
+
+/// Smallest size that gets the full layout; anything smaller is stacked.
+pub const FULL_WIDTH: u16 = 80;
+pub const FULL_HEIGHT: u16 = 24;
+/// Footer text. Playback (D4) is responsible for honoring these keys.
+pub const CONTROLS_HINT: &str =
+    "Space pause/resume · → step · ↑/↓ scroll · f freeze · [ ] pair · q quit";
+
+const TERMINAL: Color = Color::Rgb(0x20, 0x35, 0x3d);
+const PANEL: Color = Color::Rgb(0x26, 0x3f, 0x47);
+const LINE: Color = Color::Rgb(0x4a, 0x63, 0x69);
+const TEXT: Color = Color::Rgb(0xf0, 0xf6, 0xf4);
+const MUTED: Color = Color::Rgb(0xb8, 0xce, 0xce);
+const GREEN: Color = Color::Rgb(0x69, 0xd5, 0xb0);
+const AMBER: Color = Color::Rgb(0xf1, 0xcc, 0x80);
+const RED: Color = Color::Rgb(0xff, 0xaa, 0xa1);
+const BLUE: Color = Color::Rgb(0x99, 0xcd, 0xdd);
+const BANNER_INK: Color = Color::Rgb(0x30, 0x2a, 0x1f);
+
+pub fn draw(frame: &mut Frame<'_>, state: &DashboardState) {
+    let area = frame.area();
+    if area.is_empty() {
+        return;
+    }
+    frame.render_widget(Block::new().style(Style::new().fg(TEXT).bg(TERMINAL)), area);
+    if area.width >= FULL_WIDTH && area.height >= FULL_HEIGHT {
+        full(frame, area, state);
+    } else {
+        compact(frame, area, state);
+    }
+}
+
+fn full(frame: &mut Frame<'_>, area: Rect, state: &DashboardState) {
+    let shown = pair(state).map(|p| measures(p, state.records()));
+    let table_rows = shown.as_ref().map_or(7, |m| m.shown.len() as u16 + 1);
+    let [
+        banner,
+        head,
+        body,
+        notes,
+        work,
+        gauge,
+        running,
+        variants,
+        counts,
+        controls,
+    ] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(2),
+        Constraint::Length(table_rows),
+        Constraint::Length(3),
+        Constraint::Min(3),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .areas(area);
+    frame.render_widget(banner_line(area.width), banner);
+    frame.render_widget(
+        Paragraph::new(vec![verdict_line(state), pair_line(state)]),
+        head,
+    );
+    match &shown {
+        Some(measures) => {
+            frame.render_widget(table(&measures.shown, area.width), body);
+            frame.render_widget(
+                Paragraph::new(note_lines(state, measures)).wrap(Wrap { trim: false }),
+                notes,
+            );
+        }
+        _ => frame.render_widget(
+            Paragraph::new(empty_lines(state)).wrap(Wrap { trim: false }),
+            body.union(notes),
+        ),
+    }
+    let [left, right] =
+        Layout::horizontal([Constraint::Percentage(45), Constraint::Min(0)]).areas(work);
+    let [task, response] =
+        Layout::vertical([Constraint::Ratio(2, 5), Constraint::Ratio(3, 5)]).areas(left);
+    preview(frame, task, "Task", state.task_preview(), state.scroll());
+    preview(
+        frame,
+        response,
+        "Response · never executed",
+        state.response_preview(),
+        state.scroll(),
+    );
+    let block = panel("Check observations · scripted");
+    let inner = block.inner(right);
+    frame.render_widget(block, right);
+    frame.render_widget(
+        Paragraph::new(observation_lines(state)).wrap(Wrap { trim: false }),
+        inner,
+    );
+    frame.render_widget(progress(state), gauge);
+    frame.render_widget(Paragraph::new(running_line(state)), running);
+    frame.render_widget(Paragraph::new(variant_line(state)), variants);
+    frame.render_widget(Paragraph::new(count_line(state)), counts);
+    frame.render_widget(
+        Paragraph::new(Line::styled(CONTROLS_HINT, Style::new().fg(MUTED))),
+        controls,
+    );
+}
+
+/// Stacked panels: synthetic label, state and progress always come first.
+fn compact(frame: &mut Frame<'_>, area: Rect, state: &DashboardState) {
+    // Fixed rows in priority order; rows beyond the buffer collapse to nothing.
+    let row = |index: u16| {
+        Rect::new(area.x, area.y.saturating_add(index), area.width, 1).intersection(area)
+    };
+    let (banner, verdict, gauge) = (row(0), row(1), row(2));
+    let rest = Rect::new(
+        area.x,
+        area.y.saturating_add(3),
+        area.width,
+        area.height.saturating_sub(3),
+    )
+    .intersection(area);
+    frame.render_widget(banner_line(0), banner);
+    frame.render_widget(Paragraph::new(verdict_line(state)), verdict);
+    frame.render_widget(progress(state), gauge);
+
+    let height = usize::from(rest.height);
+    let mut lines = vec![Line::styled(
+        format!("Resize to {FULL_WIDTH}×{FULL_HEIGHT} for the full dashboard"),
+        Style::new().fg(AMBER),
+    )];
+    match pair(state) {
+        Some(p) => {
+            let shown = measures(p, state.records());
+            lines.push(pair_line(state));
+            lines.extend(note_lines(state, &shown).into_iter().take(1));
+            lines.extend(shown.shown.iter().map(compact_measure));
+        }
+        None => lines.extend(empty_lines(state).into_iter().take(2)),
+    }
+    for (title, text) in [
+        ("Task", state.task_preview()),
+        ("Response", state.response_preview()),
+    ] {
+        lines.push(Line::styled(title, Style::new().fg(BLUE).bold()));
+        lines.extend(visible(text, state.scroll(), 2).map(|l| Line::raw(l.to_owned())));
+    }
+    lines.extend(observation_lines(state).into_iter().take(2));
+    lines.push(running_line(state));
+    lines.push(variant_line(state));
+    lines.push(count_line(state));
+    lines.push(Line::styled(CONTROLS_HINT, Style::new().fg(MUTED)));
+    lines.truncate(height);
+    frame.render_widget(Paragraph::new(lines), rest);
+}
+
+fn banner_line(width: u16) -> Paragraph<'static> {
+    let mut spans = vec![Span::styled(BANNER, Style::new().bold())];
+    if width >= FULL_WIDTH {
+        spans.push(Span::raw(
+            "  Scripted values. No assistant or checker is running.",
+        ));
+    }
+    Paragraph::new(Line::from(spans)).style(Style::new().fg(BANNER_INK).bg(AMBER))
+}
+
+/// Raw strings are evidence; drawing always sanitizes and keeps one line.
+fn flat(text: &str) -> String {
+    DashboardState::display_text(text).replace('\n', " ")
+}
+
+fn pair(state: &DashboardState) -> Option<&PairSummary> {
+    state.summary()?.pairs.get(state.selected_pair())
+}
+
+struct Headline {
+    word: &'static str,
+    qualifier: &'static str,
+    tone: Color,
+    cancelled: bool,
+}
+
+fn headline(state: &DashboardState) -> Headline {
+    let plain = |word, qualifier, tone| Headline {
+        word,
+        qualifier,
+        tone,
+        cancelled: false,
+    };
+    if let Some(p) = pair(state) {
+        let (word, tone) = match p.verdict {
+            Verdict::Pass => ("PASS", GREEN),
+            Verdict::Review => ("REVIEW", AMBER),
+            Verdict::Regression => ("REGRESSION", RED),
+        };
+        let (qualifier, settled) = if state.complete() {
+            ("final", true)
+        } else if state.cancelled() || state.finalized() {
+            ("incomplete", false)
+        } else {
+            ("provisional", false)
+        };
+        return Headline {
+            word,
+            qualifier,
+            tone: if !settled && p.verdict == Verdict::Pass {
+                AMBER
+            } else {
+                tone
+            },
+            cancelled: state.cancelled(),
+        };
+    }
+    if state.cancelled() {
+        plain("CANCELLED", "incomplete", AMBER)
+    } else if !state.records().is_empty() {
+        plain("UNAVAILABLE", "comparison unavailable", AMBER)
+    } else if !state.skipped().is_empty() {
+        plain("NOT RUN", "no trials scheduled", AMBER)
+    } else {
+        plain("WAITING", "no results yet", BLUE)
+    }
+}
+
+fn verdict_line(state: &DashboardState) -> Line<'static> {
+    let h = headline(state);
+    let mut spans = vec![
+        Span::styled(format!(" {}", h.word), Style::new().fg(h.tone).bold()),
+        Span::styled(format!("  {}", h.qualifier), Style::new().fg(AMBER)),
+    ];
+    if h.cancelled {
+        spans.push(Span::styled(
+            "  CANCELLED",
+            Style::new().fg(AMBER).add_modifier(Modifier::BOLD),
+        ));
+    }
+    Line::from(spans)
+}
+
+fn pair_line(state: &DashboardState) -> Line<'static> {
+    let Some(p) = pair(state) else {
+        return Line::default();
+    };
+    let model = p
+        .model
+        .as_deref()
+        .map_or_else(|| "unspecified".into(), flat);
+    let mut tail = String::from("  candidate compared with baseline");
+    let total = state.summary().map_or(0, |s| s.pairs.len());
+    if total > 1 {
+        tail.push_str(&format!(" · pair {}/{total}", state.selected_pair() + 1));
+    }
+    Line::from(vec![
+        Span::styled(
+            format!(" {} / {model}", flat(&p.assistant)),
+            Style::new().fg(TEXT).bold(),
+        ),
+        Span::styled(tail, Style::new().fg(MUTED)),
+    ])
+}
+
+fn tone(change: Change) -> Color {
+    match change {
+        Change::Better => GREEN,
+        Change::Worse => RED,
+        Change::Inconclusive => AMBER,
+        Change::Same => TEXT,
+        Change::Absent => MUTED,
+    }
+}
+
+fn table(rows: &[Measure], width: u16) -> Table<'static> {
+    let wide = width >= 100;
+    let widths = if wide {
+        [22, 10, 10, 8, 16, 7, 12]
+    } else {
+        [18, 8, 9, 7, 14, 6, 12]
+    }
+    .map(Constraint::Length);
+    let head = Style::new().fg(MUTED).bold();
+    let header = Row::new(
+        [
+            "Measure",
+            "Baseline",
+            "Candidate",
+            "Change",
+            "Interval 95%",
+            "Margin",
+            "Assessment",
+        ]
+        .map(|title| Cell::from(title).style(head)),
+    );
+    let body = rows.iter().map(|m| {
+        Row::new([
+            Cell::from(m.label),
+            Cell::from(m.baseline.clone()),
+            Cell::from(m.candidate.clone()),
+            Cell::from(m.change.clone()),
+            Cell::from(m.interval.clone()).style(Style::new().fg(MUTED)),
+            Cell::from(m.margin.clone()).style(Style::new().fg(MUTED)),
+            Cell::from(m.assessment_text()).style(Style::new().fg(tone(m.assessment)).bold()),
+        ])
+    });
+    Table::new(body, widths)
+        .header(header)
+        .column_spacing(1)
+        .style(Style::new().bg(PANEL))
+}
+
+fn compact_measure(m: &Measure) -> Line<'static> {
+    Line::from(vec![
+        Span::raw(format!(
+            "{} {}→{} {} ",
+            m.short, m.baseline, m.candidate, m.change
+        )),
+        Span::styled(m.assessment_text(), Style::new().fg(tone(m.assessment))),
+    ])
+}
+
+fn note_lines(state: &DashboardState, shown: &measures::Measures) -> Vec<Line<'static>> {
+    let (usable, reasons) = pair(state).map_or((0, String::new()), |p| {
+        (
+            p.candidate_vs_baseline.n_pairs,
+            p.reasons
+                .iter()
+                .map(|r| flat(r))
+                .collect::<Vec<_>>()
+                .join("; "),
+        )
+    });
+    let mut first = format!(" {usable} usable pairs");
+    if !reasons.is_empty() {
+        first.push_str(&format!(" · {reasons}"));
+    }
+    let mut lines = vec![Line::styled(first, Style::new().fg(TEXT))];
+    if !shown.unreported.is_empty() {
+        let mut note = shown
+            .unreported
+            .iter()
+            .map(|name| format!("{name} not reported (absent)"))
+            .collect::<Vec<_>>()
+            .join(" · ");
+        if shown.unreported.contains(&"Cost") {
+            note.push_str("; no price is invented");
+        }
+        lines.push(Line::styled(format!(" {note}"), Style::new().fg(MUTED)));
+    }
+    lines
+}
+
+fn empty_lines(state: &DashboardState) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    if state.cancelled() {
+        lines.push(Line::raw(
+            " Cancelled before any comparison could be calculated.",
+        ));
+    } else if !state.records().is_empty() {
+        lines.push(Line::raw(
+            " Grading evidence could not be compared; no verdict is shown.",
+        ));
+    } else if state.skipped().is_empty() {
+        lines.push(Line::raw(
+            " No comparison yet. A verdict appears once trials have finished.",
+        ));
+    }
+    lines.extend(skipped_lines(state, 4));
+    lines
+}
+
+fn skipped_lines(state: &DashboardState, limit: usize) -> Vec<Line<'static>> {
+    let skipped = state.skipped();
+    skipped[skipped.len().saturating_sub(limit)..]
+        .iter()
+        .map(|(id, reason)| {
+            Line::styled(
+                format!(" Skipped {}: {}", flat(id), flat(reason)),
+                Style::new().fg(AMBER),
+            )
+        })
+        .collect()
+}
+
+fn panel(title: &'static str) -> Block<'static> {
+    Block::new()
+        .borders(Borders::TOP)
+        .border_style(Style::new().fg(LINE))
+        .title(Line::styled(title, Style::new().fg(MUTED).bold()))
+}
+
+/// Lines starting at the shared scroll offset; extreme offsets show nothing.
+fn visible(text: &str, scroll: usize, count: usize) -> impl Iterator<Item = &str> {
+    text.split('\n').skip(scroll).take(count)
+}
+
+fn preview(frame: &mut Frame<'_>, area: Rect, title: &'static str, text: &str, scroll: usize) {
+    let block = panel(title);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let lines: Vec<Line<'_>> = if text.is_empty() {
+        vec![Line::styled("waiting for preview", Style::new().fg(MUTED))]
+    } else {
+        visible(text, scroll, usize::from(inner.height))
+            .map(Line::raw)
+            .collect()
+    };
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+}
+
+fn observation_lines(state: &DashboardState) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    for check in state.checks() {
+        let (head, detail) = check
+            .split_once(" — ")
+            .map_or((check.as_str(), ""), |(h, d)| (h, d));
+        let (glyph, color) = match head.rsplit_once(": ").map(|(_, status)| status) {
+            Some("Pass") => ("✓", GREEN),
+            Some("Fail") => ("✕", RED),
+            _ => ("!", AMBER),
+        };
+        lines.push(Line::from(vec![
+            Span::styled(format!("{glyph} "), Style::new().fg(color).bold()),
+            Span::raw(flat(head)),
+        ]));
+        if !detail.is_empty() {
+            lines.push(Line::styled(
+                format!("  {}", flat(detail)),
+                Style::new().fg(MUTED),
+            ));
+        }
+    }
+    if let Some(reason) = state.reason() {
+        lines.push(Line::styled(
+            format!("! error: {}", flat(reason)),
+            Style::new().fg(AMBER),
+        ));
+    }
+    if lines.is_empty() {
+        lines.push(Line::styled("No check results yet", Style::new().fg(MUTED)));
+    }
+    lines.extend(skipped_lines(state, 3));
+    lines
+}
+
+fn per_variant(state: &DashboardState, variant: Variant) -> usize {
+    state
+        .records()
+        .iter()
+        .filter(|r: &&TrialRecord| r.variant == variant)
+        .count()
+}
+
+fn progress(state: &DashboardState) -> Gauge<'static> {
+    let done = state.counts().total;
+    let total = state.scheduled();
+    // No schedule means no progress: never 100% or a vacuous fraction.
+    let (ratio, label) = match done.saturating_mul(100).checked_div(total) {
+        None if done == 0 => (0.0, "no trials scheduled yet".to_owned()),
+        None => (0.0, format!("{done} finished · schedule unknown")),
+        Some(percent) => (
+            (done.min(total) as f64 / total as f64).clamp(0.0, 1.0),
+            format!("{done} / {total} trials · {}%", percent.min(100)),
+        ),
+    };
+    let settled = state.complete();
+    Gauge::default()
+        .ratio(ratio)
+        .label(Span::styled(label, Style::new().fg(TEXT).bold()))
+        .use_unicode(true)
+        .gauge_style(
+            Style::new()
+                .fg(if settled { GREEN } else { AMBER })
+                .bg(PANEL),
+        )
+}
+
+fn running_line(state: &DashboardState) -> Line<'static> {
+    match state.current_trial() {
+        Some(trial) => Line::styled(format!(" Running: {}", flat(trial)), Style::new().fg(BLUE)),
+        None => Line::styled(
+            if state.cancelled() {
+                " Replay cancelled"
+            } else if state.complete() {
+                " Replay complete"
+            } else if state.finalized() {
+                " Replay ended early (incomplete)"
+            } else if state.counts().total == 0 {
+                " Waiting for the first trial"
+            } else {
+                " Waiting for the next trial"
+            },
+            Style::new().fg(MUTED),
+        ),
+    }
+}
+
+fn variant_line(state: &DashboardState) -> Line<'static> {
+    let planned = state.scheduled().div_ceil(3);
+    let text = [
+        ("none", Variant::None),
+        ("baseline", Variant::Baseline),
+        ("candidate", Variant::Candidate),
+    ]
+    .map(|(name, variant)| format!("{name} {}/{planned}", per_variant(state, variant)))
+    .join(" · ");
+    Line::styled(format!(" {text}"), Style::new().fg(TEXT))
+}
+
+fn count_line(state: &DashboardState) -> Line<'static> {
+    let c = state.counts();
+    Line::styled(
+        format!(
+            " pass {} · fail {} · error {} · contaminated {} · skipped {}",
+            c.pass,
+            c.fail,
+            c.error,
+            c.contaminated,
+            state.skipped().len()
+        ),
+        Style::new().fg(MUTED),
+    )
+}

@@ -1,0 +1,5 @@
+# Scripted quantities, not measured assistant usage. Unspecified usage stays absent.
+input_tokens = 1200
+output_tokens = 200
+elapsed_ms = 12000
+turns = 1

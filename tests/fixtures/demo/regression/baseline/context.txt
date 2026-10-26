@@ -1,0 +1,2 @@
+MOCK DEMO — SYNTHETIC DATA
+Illustrative baseline: retain all duplicate display labels when sorting a copy. Passing observations are scripted, not measured.

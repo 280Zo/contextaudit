@@ -1,0 +1,2 @@
+MOCK DEMO — SYNTHETIC DATA
+Invented task: return a sorted copy of a list of display labels without changing the original list. Preserve repeated labels. This preview is illustrative; no code or evaluator runs.

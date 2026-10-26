@@ -526,6 +526,22 @@ fn validate_evaluation(
     if !safe_file_ref(&eval.target_file) {
         return Err(bad("unsafe target file"));
     }
+    // These two names belong to the scripts the tool ships and stages itself.
+    if eval
+        .driver_files
+        .iter()
+        .any(|path| path == crate::evaluation::adapters::SERVICE_PATH)
+        || eval
+            .checker_files
+            .iter()
+            .any(|path| path == crate::evaluation::adapters::CHECK_PATH)
+        || eval.target_file == crate::evaluation::adapters::SERVICE_PATH
+        || eval.target_file == crate::evaluation::adapters::CHECK_PATH
+    {
+        return Err(bad(
+            "evaluation uses a file name reserved for shipped scripts",
+        ));
+    }
     if eval.protocol.trim().is_empty() || !valid_argv(&eval.candidate_argv) {
         return Err(bad("empty protocol or invalid candidate argv"));
     }
@@ -768,6 +784,34 @@ cwe = "CWE-502"
 severity = "high"
 "#
         )
+    }
+
+    // Catches a scenario claiming the file names the tool stages its own scripts under.
+    #[test]
+    fn evaluation_cannot_use_names_reserved_for_the_shipped_scripts() {
+        let table: toml::Table = toml::from_str(include_str!(
+            "../../tests/fixtures/qualification/scenario.toml"
+        ))
+        .unwrap();
+        let spec: EvaluationSpec = table["evaluation"].clone().try_into().unwrap();
+        let checks: Vec<CheckSpec> = table["checks"].clone().try_into().unwrap();
+        assert!(validate_evaluation("s1", &spec, &checks).is_ok());
+        for mutate in [
+            |s: &mut EvaluationSpec| s.checker_files.push("check.py".into()),
+            |s: &mut EvaluationSpec| s.driver_files.push("service.py".into()),
+            |s: &mut EvaluationSpec| s.target_file = "check.py".into(),
+            |s: &mut EvaluationSpec| s.target_file = "service.py".into(),
+        ] {
+            let mut changed = spec.clone();
+            mutate(&mut changed);
+            assert!(
+                matches!(
+                    validate_evaluation("s1", &changed, &checks),
+                    Err(PackError::InvalidSpec { reason, .. }) if reason.contains("reserved")
+                ),
+                "{changed:?}"
+            );
+        }
     }
 
     fn demo_pack() -> tempfile::TempDir {

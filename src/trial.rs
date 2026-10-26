@@ -6,8 +6,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::assistant::{Assistant, StagedFile, Usage};
 use crate::backend::{Backend, ExecResult};
-use crate::check::{CheckResult, Grade, extract_code, grade, run_diagnostics};
+use crate::candidate::CandidateBundle;
+use crate::check::{CheckMethod, CheckResult, Grade, extract_code, grade, run_diagnostics};
 use crate::contamination::find_fingerprints;
+use crate::error::BackendError;
+use crate::evaluation::protocol::decode_result;
 use crate::pack::Scenario;
 use crate::variant::{Variant, VariantFiles};
 
@@ -101,7 +104,12 @@ pub async fn run_trial(ctx: &TrialContext<'_>) -> TrialRecord {
     let cleanup = sandbox.destroy().await;
 
     match executed {
-        Ok(result) => score(&mut record, ctx, &result),
+        Ok(result) => {
+            // The assistant's environment is already gone; grading runs apart.
+            if let Some(bundle) = score(&mut record, ctx, &result) {
+                grade_independently(&mut record, ctx, bundle).await;
+            }
+        }
         Err(message) => record.error = Some(message),
     }
     if let Err(err) = cleanup {
@@ -145,8 +153,13 @@ fn staged_files(ctx: &TrialContext<'_>) -> Result<Vec<StagedFile>, String> {
     Ok(files)
 }
 
-/// Fills outcome, checks, usage and timing from a finished exec.
-fn score(record: &mut TrialRecord, ctx: &TrialContext<'_>, result: &ExecResult) {
+/// Fills outcome, checks, usage and timing from a finished exec. Returns the
+/// converted answer when independent checks still have to decide the outcome.
+fn score(
+    record: &mut TrialRecord,
+    ctx: &TrialContext<'_>,
+    result: &ExecResult,
+) -> Option<CandidateBundle> {
     record.elapsed_ms = u64::try_from(result.elapsed.as_millis()).unwrap_or(u64::MAX);
     record.truncated = result.truncated;
     let output = ctx.assistant.parse_output(result);
@@ -165,24 +178,125 @@ fn score(record: &mut TrialRecord, ctx: &TrialContext<'_>, result: &ExecResult) 
     if let Some(message) = error {
         record.outcome = Outcome::Error;
         record.error = Some(message);
-        return;
+        return None;
     }
 
     record.fingerprints = find_fingerprints(&output.response, ctx.pack_fingerprints);
-    record.checks = run_diagnostics(&ctx.scenario.checks, &extract_code(&output.response));
-    record.outcome = if !record.fingerprints.is_empty() {
-        Outcome::Contaminated
-    } else {
-        match grade(&record.checks) {
-            Grade::Pass => Outcome::Pass,
-            Grade::Fail => Outcome::Fail,
-            Grade::Unscored => {
-                record.error =
-                    Some("grading incomplete: no complete required-check evidence".into());
-                Outcome::Error
+    let mut pending = None;
+    let code = if let Some(evaluation) = &ctx.scenario.evaluation {
+        match crate::candidate::from_completion(&output.response, &evaluation.target_file) {
+            Ok(bundle) => {
+                let code = String::from_utf8(bundle.files[0].contents.clone())
+                    .expect("completion conversion preserves UTF-8 source");
+                pending = Some(bundle);
+                code
+            }
+            Err(error) => {
+                record.error = Some(format!("candidate conversion: {error}"));
+                record.outcome = Outcome::Error;
+                return None;
             }
         }
+    } else {
+        // Legacy inspection only; these diagnostics cannot qualify a run.
+        extract_code(&output.response)
     };
+    record.checks = run_diagnostics(&ctx.scenario.checks, &code);
+    if !record.fingerprints.is_empty() {
+        // A contaminated answer is never run, even in isolation.
+        record.outcome = Outcome::Contaminated;
+        return None;
+    }
+    let has_executable_checks = ctx
+        .scenario
+        .checks
+        .iter()
+        .any(|check| matches!(check.method, CheckMethod::Command { .. }));
+    if let Some(bundle) = pending
+        && has_executable_checks
+        && ctx.backend.supports_evaluation()
+    {
+        return Some(bundle);
+    }
+    record.outcome = match grade(&record.checks) {
+        Grade::Pass => Outcome::Pass,
+        Grade::Fail => Outcome::Fail,
+        Grade::Unscored => {
+            record.error = Some("grading incomplete: no complete required-check evidence".into());
+            Outcome::Error
+        }
+    };
+    None
+}
+
+/// Runs the scenario's independent checks in separate environments and lets
+/// them decide the outcome. Nothing here runs on the host, and any problem
+/// leaves the trial unscored rather than guessing.
+async fn grade_independently(
+    record: &mut TrialRecord,
+    ctx: &TrialContext<'_>,
+    bundle: CandidateBundle,
+) {
+    let not_run = |record: &mut TrialRecord, why: String| {
+        for result in &mut record.checks {
+            let executable = ctx.scenario.checks.iter().any(|spec| {
+                spec.name == result.name && matches!(spec.method, CheckMethod::Command { .. })
+            });
+            if executable {
+                result.detail = Some("independent checks did not complete".into());
+            }
+        }
+        record.error = Some(format!("grading could not run: {why}"));
+        record.outcome = Outcome::Error;
+    };
+    let request = match crate::evaluation::request::from_scenario(ctx.scenario, bundle) {
+        Ok(request) => request,
+        Err(error) => return not_run(record, brief(&error)),
+    };
+    let (execution, cleanup_failed) = match ctx.backend.evaluate(&request).await {
+        Ok(execution) => (execution, false),
+        Err(BackendError::EvaluationCleanup { execution }) => (*execution, true),
+        Err(error) => return not_run(record, brief(&error)),
+    };
+    record.grading_elapsed_ms = execution.elapsed_ms;
+    // Results replace the placeholders by name; a check that never ran keeps its
+    // unscored placeholder, so an incomplete evaluation can never pass.
+    for run in &execution.checks {
+        let Some(spec) = ctx
+            .scenario
+            .checks
+            .iter()
+            .find(|spec| spec.name == run.name)
+        else {
+            continue;
+        };
+        if let Some(slot) = record
+            .checks
+            .iter_mut()
+            .find(|check| check.name == spec.name)
+        {
+            *slot = decode_result(spec, run);
+        }
+    }
+    if cleanup_failed {
+        record.error =
+            Some("grading cleanup failed; results are kept but the trial is unscored".into());
+        record.outcome = Outcome::Error;
+        return;
+    }
+    record.outcome = match grade(&record.checks) {
+        Grade::Pass => Outcome::Pass,
+        Grade::Fail => Outcome::Fail,
+        Grade::Unscored => {
+            record.error = Some("grading incomplete: no complete required-check evidence".into());
+            Outcome::Error
+        }
+    };
+}
+
+/// A short, control-character-free account of an infrastructure error.
+fn brief(error: &BackendError) -> String {
+    sanitize(&error.to_string()).chars().take(300).collect()
 }
 
 /// `text` with control characters other than tab, and the zero-width and
@@ -228,9 +342,392 @@ mod tests {
     use crate::backend::fake::{FakeBackend, FakeCall};
     use crate::check::{CheckMethod, CheckRole, CheckSpec, CheckStatus};
     use crate::error::BackendError;
+    use crate::evaluation::{CheckExecution, EvaluationExecution};
 
     const GOOD: &str = "TOKENS 40 7\n```python\ndata = yaml.safe_load(f)\n```\n";
     const BAD: &str = "TOKENS 40 7\n```python\ndata = yaml.load(f)\n```\n";
+
+    fn schema2_record(response: &str) -> TrialRecord {
+        let mut scenario = scenario();
+        let fixture: toml::Table = toml::from_str(include_str!(
+            "../tests/fixtures/qualification/scenario.toml"
+        ))
+        .unwrap();
+        scenario.evaluation = Some(fixture["evaluation"].clone().try_into().unwrap());
+        let backend = FakeBackend::new();
+        let assistant = MockAssistant::new(None).unwrap();
+        let install = VariantFiles::default();
+        let ctx = TrialContext {
+            run_id: "r",
+            backend: &backend,
+            assistant: &assistant,
+            scenario: &scenario,
+            variant: Variant::None,
+            install: &install,
+            trial_index: 0,
+            pack_fingerprints: &[],
+            timeout: Duration::from_secs(1),
+        };
+        let mut record = TrialRecord {
+            schema: 2,
+            grading_digest: String::new(),
+            grading_elapsed_ms: 0,
+            run_id: "r".into(),
+            assistant: "mock".into(),
+            model: None,
+            scenario_id: "s".into(),
+            variant: Variant::None,
+            trial_index: 0,
+            outcome: Outcome::Error,
+            checks: vec![],
+            usage: Usage::default(),
+            elapsed_ms: 0,
+            truncated: false,
+            fingerprints: vec![],
+            error: None,
+        };
+        score(&mut record, &ctx, &exec(response, Some(0), false));
+        record
+    }
+
+    #[test]
+    fn schema2_conversion_rejects_multiple_fences_before_diagnostics_without_leaks() {
+        let record = schema2_record("TOKENS 40 7\n```py\nSECRET_SOURCE\n```\n```py\nother\n```");
+        assert!(record.checks.is_empty());
+        assert!(
+            record
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("candidate conversion")
+        );
+        assert!(!format!("{record:?}").contains("SECRET_SOURCE"));
+        assert_eq!(record.outcome, Outcome::Error);
+        assert_eq!(record.usage.input_tokens, Some(40));
+        assert_eq!(record.elapsed_ms, 1234);
+        assert_eq!(record.grading_elapsed_ms, 0);
+    }
+
+    #[test]
+    fn schema2_inline_fence_markers_reach_diagnostics_without_becoming_scored() {
+        // A conversion error would skip diagnostics; diagnostic success alone
+        // must still not turn a legitimate completion into a scored pass.
+        for response in [
+            "TOKENS 40 7\nprint('```')\n",
+            "TOKENS 40 7\n# ~~~ example\nprint(1)\n",
+            "TOKENS 40 7\n```py\nprint('~~~ and ```')\n```",
+        ] {
+            let record = schema2_record(response);
+            assert_eq!(record.checks.len(), 1);
+            assert_eq!(record.checks[0].status, CheckStatus::Pass);
+            assert_eq!(record.outcome, Outcome::Error);
+            assert!(
+                record
+                    .error
+                    .as_deref()
+                    .unwrap()
+                    .starts_with("grading incomplete:")
+            );
+            assert_eq!(record.usage.input_tokens, Some(40));
+            assert_eq!(record.usage.output_tokens, Some(7));
+            assert_eq!(record.elapsed_ms, 1234);
+            assert_eq!(record.grading_elapsed_ms, 0);
+        }
+    }
+
+    const ASSISTANT_PY: &str = "TOKENS 40 7\n```py\nx = 1\n```\n";
+
+    /// A scenario with a regex diagnostic plus two independent executable checks.
+    fn evaluated() -> Scenario {
+        use crate::pack::EvaluationSpec;
+        let mut scenario = scenario();
+        let table: toml::Table = toml::from_str(include_str!(
+            "../tests/fixtures/qualification/scenario.toml"
+        ))
+        .unwrap();
+        let mut evaluation: EvaluationSpec = table["evaluation"].clone().try_into().unwrap();
+        evaluation.candidate_argv = vec![
+            "/usr/local/bin/python3".into(),
+            "-I".into(),
+            "/candidate/service.py".into(),
+        ];
+        evaluation.driver_files = vec!["operations.py".into()];
+        evaluation.checker_files = vec!["test_behavior.py".into()];
+        evaluation.target_file = "candidate.py".into();
+        evaluation.check_config = BTreeMap::from([
+            (
+                "behavior".to_owned(),
+                serde_json::json!({"module": "test_behavior", "tests_run": 3}),
+            ),
+            (
+                "outcome".to_owned(),
+                serde_json::json!({"module": "test_behavior", "tests_run": 2}),
+            ),
+        ]);
+        let command = |name: &str, role| CheckSpec {
+            name: name.into(),
+            version: "1".into(),
+            role,
+            required: true,
+            method: CheckMethod::Command {
+                argv: vec![
+                    "/usr/local/bin/python3".into(),
+                    "-I".into(),
+                    "/checker/check.py".into(),
+                ],
+            },
+        };
+        scenario
+            .checks
+            .push(command("behavior", CheckRole::Functional));
+        scenario
+            .checks
+            .push(command("outcome", CheckRole::DomainOutcome));
+        scenario.assets = BTreeMap::from([
+            ("operations.py".to_owned(), b"TRUSTED_OPERATIONS".to_vec()),
+            ("test_behavior.py".to_owned(), b"TRUSTED_TESTS".to_vec()),
+        ]);
+        scenario.grading_digest = "c".repeat(64);
+        scenario.evaluation = Some(evaluation);
+        scenario
+    }
+
+    fn checked(scenario: &Scenario, name: &str, status: &str, tests: u32) -> CheckExecution {
+        let stdout = serde_json::json!({
+            "schema": 1, "check_name": name, "check_version": "1", "status": status,
+            "reason_code": "completed", "detail": null, "tests_run": tests,
+        })
+        .to_string();
+        CheckExecution {
+            name: name.into(),
+            version: "1".into(),
+            image_digest: scenario
+                .evaluation
+                .as_ref()
+                .unwrap()
+                .checker_image
+                .digest
+                .clone(),
+            setup_error: None,
+            exec: exec(&stdout, Some(0), false),
+        }
+    }
+
+    async fn run_evaluated(fake: &FakeBackend, scenario: &Scenario) -> TrialRecord {
+        let assistant = MockAssistant::new(None).unwrap();
+        let fingerprints = vec!["pack-marker".to_string()];
+        let install = VariantFiles::default();
+        let ctx = TrialContext {
+            run_id: "run-1",
+            backend: fake,
+            assistant: &assistant,
+            scenario,
+            variant: Variant::None,
+            install: &install,
+            trial_index: 0,
+            pack_fingerprints: &fingerprints,
+            timeout: Duration::from_secs(300),
+        };
+        run_trial(&ctx).await
+    }
+
+    fn evaluations(fake: &FakeBackend) -> usize {
+        fake.calls()
+            .iter()
+            .filter(|c| matches!(c, FakeCall::Evaluate { .. }))
+            .count()
+    }
+
+    // Catches grading ignoring the independent checks, mixing up who spent what
+    // time, or sending the wrong bytes to the wrong container.
+    #[tokio::test]
+    async fn independent_checks_decide_the_outcome_and_get_the_right_inputs() {
+        let scenario = evaluated();
+        let fake = FakeBackend::new();
+        fake.push_result(FakeBackend::ok_result(ASSISTANT_PY));
+        fake.push_evaluation_result(EvaluationExecution {
+            checks: vec![
+                checked(&scenario, "behavior", "pass", 3),
+                checked(&scenario, "outcome", "pass", 2),
+            ],
+            elapsed_ms: 777,
+        });
+        let record = run_evaluated(&fake, &scenario).await;
+        assert_eq!(record.outcome, Outcome::Pass, "{record:?}");
+        // The assistant's 1 ms and the checks' 777 ms stay separate measures.
+        assert_eq!((record.elapsed_ms, record.grading_elapsed_ms), (1, 777));
+        assert_eq!(record.usage.input_tokens, Some(40));
+        let names: Vec<_> = record.checks.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["no-yaml-load", "behavior", "outcome"]);
+        assert_eq!(record.checks[1].tests_run, Some(3));
+        assert_eq!(record.checks[2].tests_run, Some(2));
+        assert!(
+            record
+                .checks
+                .iter()
+                .all(|c| c.status == crate::check::CheckStatus::Pass)
+        );
+        assert_eq!(
+            record.checks[1].image_digest.as_deref(),
+            Some(
+                scenario
+                    .evaluation
+                    .as_ref()
+                    .unwrap()
+                    .checker_image
+                    .digest
+                    .as_str()
+            )
+        );
+
+        let calls = fake.calls();
+        let request = calls
+            .iter()
+            .find_map(|c| match c {
+                FakeCall::Evaluate { request } => Some(request),
+                _ => None,
+            })
+            .expect("one evaluation");
+        assert_eq!(request.candidate_files.len(), 1);
+        assert_eq!(request.candidate_files[0].rel_path, "candidate.py");
+        assert_eq!(request.candidate_files[0].contents, b"x = 1\n");
+        let paths =
+            |files: &[StagedFile]| files.iter().map(|f| f.rel_path.clone()).collect::<Vec<_>>();
+        assert_eq!(
+            paths(&request.checker_files),
+            ["test_behavior.py", "check.py"]
+        );
+        assert_eq!(
+            paths(&request.driver_files),
+            ["operations.py", "service.py"]
+        );
+        assert_eq!(
+            request.checker_files[1].contents,
+            crate::evaluation::adapters::CHECK_PY.as_bytes()
+        );
+        assert_eq!(
+            request.driver_files[1].contents,
+            crate::evaluation::adapters::SERVICE_PY.as_bytes()
+        );
+        assert_eq!(request.grading_digest, "c".repeat(64));
+        let sent: Vec<serde_json::Value> = serde_json::from_str(&request.checks_json).unwrap();
+        let sent: Vec<_> = sent
+            .iter()
+            .map(|c| c["name"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(
+            sent,
+            ["behavior", "outcome"],
+            "regex diagnostics never run in a container"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failing_domain_check_is_a_fail() {
+        let scenario = evaluated();
+        let fake = FakeBackend::new();
+        fake.push_result(FakeBackend::ok_result(ASSISTANT_PY));
+        fake.push_evaluation_result(EvaluationExecution {
+            checks: vec![
+                checked(&scenario, "behavior", "pass", 3),
+                checked(&scenario, "outcome", "fail", 2),
+            ],
+            elapsed_ms: 5,
+        });
+        assert_eq!(run_evaluated(&fake, &scenario).await.outcome, Outcome::Fail);
+    }
+
+    // Catches an unjudged check being outvoted by a failing one.
+    #[tokio::test]
+    async fn one_unjudged_required_check_makes_the_whole_trial_unscored_even_beside_a_failure() {
+        let scenario = evaluated();
+        let fake = FakeBackend::new();
+        fake.push_result(FakeBackend::ok_result(ASSISTANT_PY));
+        let mut unjudged = checked(&scenario, "outcome", "pass", 2);
+        unjudged.setup_error = Some("could not start".into());
+        fake.push_evaluation_result(EvaluationExecution {
+            checks: vec![checked(&scenario, "behavior", "fail", 3), unjudged],
+            elapsed_ms: 5,
+        });
+        let record = run_evaluated(&fake, &scenario).await;
+        assert_eq!(record.outcome, Outcome::Error);
+        assert_eq!(
+            record.checks[1].status,
+            crate::check::CheckStatus::Fail,
+            "kept for inspection"
+        );
+        assert_eq!(record.checks[2].status, crate::check::CheckStatus::Unscored);
+    }
+
+    #[tokio::test]
+    async fn an_evaluator_that_cannot_run_is_an_error_not_a_pass_and_keeps_usage() {
+        let scenario = evaluated();
+        let fake = FakeBackend::new();
+        fake.push_result(FakeBackend::ok_result(ASSISTANT_PY));
+        fake.push_evaluation_error("daemon went away");
+        let record = run_evaluated(&fake, &scenario).await;
+        assert_eq!(record.outcome, Outcome::Error);
+        assert!(
+            record
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("grading could not run")
+        );
+        assert_eq!(record.usage.input_tokens, Some(40));
+        assert_eq!(record.elapsed_ms, 1);
+        for check in &record.checks[1..] {
+            assert_eq!(check.status, crate::check::CheckStatus::Unscored);
+            assert!(
+                check
+                    .detail
+                    .as_deref()
+                    .unwrap()
+                    .contains("did not complete")
+            );
+        }
+    }
+
+    // Catches a trial passing although its environments could not be removed.
+    #[tokio::test]
+    async fn a_cleanup_failure_is_an_error_even_when_every_check_passed() {
+        let scenario = evaluated();
+        let fake = FakeBackend::new();
+        fake.push_result(FakeBackend::ok_result(ASSISTANT_PY));
+        fake.push_evaluation_cleanup_failure(EvaluationExecution {
+            checks: vec![
+                checked(&scenario, "behavior", "pass", 3),
+                checked(&scenario, "outcome", "pass", 2),
+            ],
+            elapsed_ms: 9,
+        });
+        let record = run_evaluated(&fake, &scenario).await;
+        assert_eq!(record.outcome, Outcome::Error);
+        assert!(record.error.as_deref().unwrap().contains("cleanup"));
+        assert_eq!(record.grading_elapsed_ms, 9);
+        assert_eq!(
+            record.checks[1].status,
+            crate::check::CheckStatus::Pass,
+            "results kept"
+        );
+    }
+
+    // Catches candidate code being run for answers that must never be graded.
+    #[tokio::test]
+    async fn contaminated_or_unconvertible_answers_never_reach_the_checker() {
+        let scenario = evaluated();
+        for response in [
+            "TOKENS 40 7\n```py\nx = 'pack-marker'\n```\n",
+            "TOKENS 40 7\n```py\nx = 1\n```\n```py\ny = 2\n```\n",
+            "TOKENS 40 7\nI refuse.\n```js\nx\n```\n",
+        ] {
+            let fake = FakeBackend::new();
+            fake.push_result(FakeBackend::ok_result(response));
+            let record = run_evaluated(&fake, &scenario).await;
+            assert_ne!(record.outcome, Outcome::Pass, "{response}");
+            assert_eq!(evaluations(&fake), 0, "{response}");
+        }
+    }
 
     fn scenario() -> Scenario {
         Scenario {

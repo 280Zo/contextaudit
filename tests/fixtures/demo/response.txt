@@ -1,0 +1,2 @@
+MOCK DEMO — SYNTHETIC DATA
+Scripted illustrative response: use a stable sort on a copy of the labels, preserving duplicates and leaving the input unchanged. Check observations and usage are separately scripted by case metadata, not inferred from this text.

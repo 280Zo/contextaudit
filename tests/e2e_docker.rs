@@ -2,12 +2,14 @@ use std::fs;
 use std::path::Path;
 
 use assert_cmd::Command;
+mod support;
 
 /// Needs a running Docker daemon and the pinned busybox image.
 #[test]
 #[ignore]
-fn secure_candidate_in_docker() {
+fn synthetic_candidate_is_unscored_in_docker() {
     let dir = tempfile::tempdir().unwrap();
+    support::synthetic_pack(&dir.path().join("synthetic-pack"), 5);
     for (name, text) in [
         ("baseline", "Write clean code."),
         (
@@ -22,7 +24,7 @@ fn secure_candidate_in_docker() {
         .unwrap()
         .args(["run", "--backend", "docker", "--assistant", "mock=aware"])
         .arg("--pack")
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/starter"))
+        .arg(dir.path().join("synthetic-pack"))
         .arg("--baseline")
         .arg(dir.path().join("baseline"))
         .arg("--candidate")

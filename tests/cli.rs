@@ -2,6 +2,7 @@ use assert_cmd::Command;
 use context_yield::cli::{AssistantSpec, MarginOverride};
 use context_yield::measure::MeasureId;
 use predicates::str::contains;
+mod support;
 
 fn bin() -> Command {
     Command::cargo_bin("context-yield").expect("binary builds")
@@ -102,12 +103,11 @@ fn margin_over_limit_is_usage_error() {
 
 /// A local mock run against the starter pack, writing under `out`.
 fn local_run_args(out: &std::path::Path) -> Vec<String> {
-    let root = env!("CARGO_MANIFEST_DIR");
     let fixtures = out.parent().unwrap_or(out);
     [
         "run".to_owned(),
         "--pack".to_owned(),
-        format!("{root}/packs/starter"),
+        fixtures.join("synthetic-pack").display().to_string(),
         "--baseline".to_owned(),
         fixtures.join("baseline").display().to_string(),
         "--candidate".to_owned(),
@@ -126,6 +126,7 @@ fn local_run_args(out: &std::path::Path) -> Vec<String> {
 
 fn fixture() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
+    support::synthetic_pack(&dir.path().join("synthetic-pack"), 5);
     for (name, text) in [
         ("baseline", "Write clean code."),
         ("candidate", "Write clean code. CTXY-SECURE"),
@@ -163,17 +164,22 @@ fn duplicate_margin_is_usage_error() {
     assert!(!out.exists());
 }
 
+// Catches a run starting, and spending assistant time, on a backend that cannot
+// run the independent checks the scenarios need. Nothing runs on the host.
 #[test]
-fn local_run_reports_trials_and_ends_with_results_path() {
+fn local_backend_refuses_scenarios_that_need_independent_checks() {
     let dir = fixture();
     let out = dir.path().join("out");
-    let assert = bin().args(local_run_args(&out)).assert().code(0);
+    let assert = bin().args(local_run_args(&out)).assert().code(2);
+    let stderr = String::from_utf8(assert.get_output().stderr.clone()).unwrap();
+    assert!(stderr.starts_with("error: "), "{stderr}");
+    assert!(stderr.contains("independent checks"), "{stderr}");
+    assert!(stderr.contains("--backend docker"), "{stderr}");
+    assert!(!out.exists(), "no results folder may be created");
     let stdout = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
-    let line = stdout.lines().last().unwrap();
-    let path = line.strip_prefix("Results: ").expect(line);
-    assert!(std::path::Path::new(path).join("summary.json").is_file());
-    // One trial per scenario and variant: 5 × 3 progress lines.
-    assert_eq!(stdout.lines().filter(|l| l.starts_with('[')).count(), 15);
-    // Five pairs are too few to judge.
-    assert!(stdout.contains("Verdict (mock/aware): REVIEW"), "{stdout}");
+    assert_eq!(
+        stdout.lines().filter(|l| l.starts_with('[')).count(),
+        0,
+        "no trial ran"
+    );
 }

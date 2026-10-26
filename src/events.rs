@@ -7,6 +7,9 @@ use crate::verdict::Summary;
 /// One step of a run. `index` is the 0-based position of the work item.
 #[derive(Debug, Clone)]
 pub enum RunEvent {
+    Coverage {
+        report: crate::qualification::CoverageReport,
+    },
     RunStarted {
         run_id: String,
         total: usize,

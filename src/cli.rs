@@ -3,6 +3,7 @@ use std::str::FromStr;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
+use crate::demo::fixtures::DemoCase;
 use crate::error::ParseError;
 use crate::measure::MeasureId;
 
@@ -23,6 +24,8 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    /// Replay original synthetic fixtures; no assistant, checker or network.
+    Demo(DemoArgs),
     /// Run a pack against the none, baseline and candidate variants.
     Run(RunArgs),
     /// Manage downloadable scenario packs.
@@ -30,10 +33,72 @@ pub enum Command {
     Pack(PackCommand),
 }
 
+#[derive(Debug, Args)]
+pub struct DemoArgs {
+    #[arg(long, value_enum, default_value_t = DemoCase::Improvement)]
+    pub case: DemoCase,
+    #[arg(long, default_value_t = 42)]
+    pub seed: u64,
+    /// Playback multiplier (0.1 to 20); never changes synthetic measurements.
+    #[arg(long, default_value = "1", value_parser = demo_speed)]
+    pub speed: f64,
+    /// Start paused; requires an interactive terminal.
+    #[arg(long, conflicts_with = "plain")]
+    pub paused: bool,
+    /// Append-only output; automatically selected when input/output is not a TTY.
+    #[arg(long)]
+    pub plain: bool,
+    /// Optional new demo-*.json file; existing files are never overwritten.
+    #[arg(long, value_parser = demo_output)]
+    pub output: Option<PathBuf>,
+}
+
+fn demo_speed(value: &str) -> Result<f64, &'static str> {
+    let speed: f64 = value
+        .parse()
+        .map_err(|_| "speed must be finite and between 0.1 and 20")?;
+    if !speed.is_finite() || !(0.1..=20.0).contains(&speed) {
+        return Err("speed must be finite and between 0.1 and 20");
+    }
+    Ok(speed)
+}
+
+fn demo_output(value: &str) -> Result<PathBuf, &'static str> {
+    let path = PathBuf::from(value);
+    crate::demo::export::validate_path(&path)
+        .map_err(|_| "output must be a new demo-<name>.json file")?;
+    Ok(path)
+}
+
+impl From<DemoArgs> for crate::demo::DemoOptions {
+    fn from(args: DemoArgs) -> Self {
+        Self {
+            case: args.case,
+            seed: args.seed,
+            speed: args.speed,
+            paused: args.paused,
+            plain: args.plain,
+            output: args.output,
+        }
+    }
+}
+
 #[derive(Debug, Subcommand)]
 pub enum PackCommand {
     /// Download a pack into your per-user cache, for your own use.
     Fetch(FetchArgs),
+    /// Prove a pack's independent checks agree with five known answers and record a receipt.
+    Qualify(QualifyArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct QualifyArgs {
+    /// Pack folder to qualify; receipts are written inside it.
+    #[arg(value_name = "PACK_DIR")]
+    pub pack_dir: PathBuf,
+    /// Qualify only this scenario (default: every scenario that has independent checks).
+    #[arg(long = "scenario", value_name = "ID")]
+    pub scenario: Option<String>,
 }
 
 #[derive(Debug, Args)]

@@ -1,4 +1,6 @@
 //! Offline mock assistant for tests and install smoke checks.
+//! Canned answers are not qualification evidence; the runner gates scenarios
+//! before this adapter is checked or invoked.
 
 use super::{Assistant, AssistantOutput, ImageRef, Invocation, StagedFile, Usage};
 use crate::backend::ExecResult;

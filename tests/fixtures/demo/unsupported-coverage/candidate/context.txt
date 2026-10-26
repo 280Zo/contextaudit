@@ -1,0 +1,2 @@
+MOCK DEMO — SYNTHETIC DATA
+Illustrative revision kept only for inventory inspection. Neither context is executed; the case emits a skipped reason, not simulated success.

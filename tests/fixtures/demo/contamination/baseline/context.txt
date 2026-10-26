@@ -1,0 +1,2 @@
+MOCK DEMO — SYNTHETIC DATA
+Illustrative baseline for a copy-preserving label sort. Baseline and no-context observations remain clean and passing.

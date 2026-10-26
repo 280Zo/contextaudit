@@ -32,6 +32,28 @@ impl<W: Write> PlainRenderer<W> {
 
     pub fn event(&mut self, event: &RunEvent) -> io::Result<()> {
         match event {
+            RunEvent::Coverage { report } => {
+                writeln!(
+                    self.out,
+                    "Coverage (reference inventory, not historical attempts): {} attempted, {} qualified, {} diagnostic-only, {} unsupported",
+                    report.attempted, report.qualified, report.diagnostic_only, report.unsupported
+                )?;
+                for scenario in &report.scenarios {
+                    let category = match scenario.category {
+                        crate::qualification::CoverageCategory::Qualified => "qualified",
+                        crate::qualification::CoverageCategory::DiagnosticOnly => "diagnostic-only",
+                        crate::qualification::CoverageCategory::Unsupported => "unsupported",
+                    };
+                    writeln!(
+                        self.out,
+                        "  {}: {category}{} ({})",
+                        bounded_reason(&scenario.scenario_id),
+                        if scenario.eligible { "" } else { "; skipped" },
+                        bounded_reason(&scenario.reason)
+                    )?;
+                }
+                Ok(())
+            }
             RunEvent::RunStarted { total, .. } => {
                 self.total = *total;
                 Ok(())
@@ -105,6 +127,19 @@ fn label(assistant: &str, model: Option<&str>) -> String {
         Some(model) => format!("{assistant}/{model}"),
         None => assistant.to_owned(),
     }
+}
+
+fn bounded_reason(text: &str) -> String {
+    let mut reason = sanitize(text);
+    if reason.len() > ERROR_REASON_BYTES {
+        let mut end = ERROR_REASON_BYTES - 3;
+        while !reason.is_char_boundary(end) {
+            end -= 1;
+        }
+        reason.truncate(end);
+        reason.push_str("...");
+    }
+    reason
 }
 
 fn trial_line(done: usize, total: usize, r: &TrialRecord) -> String {

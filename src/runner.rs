@@ -88,12 +88,106 @@ pub async fn run_with(
     cancel: CancellationToken,
     options: &RunOptions,
 ) -> Result<RunResult, RunError> {
+    let kind = args.backend;
+    run_inner(args, events, cancel, options, move |run_id| {
+        build_backend(kind, run_id, PREWARM)
+    })
+    .await
+}
+
+/// [`run_with`] on a backend you supply, for tests and embedders. The backend is
+/// responsible for any isolation it claims.
+pub async fn run_with_backend(
+    args: &RunArgs,
+    events: UnboundedSender<RunEvent>,
+    cancel: CancellationToken,
+    options: &RunOptions,
+    backend: Box<dyn Backend>,
+) -> Result<RunResult, RunError> {
+    run_inner(args, events, cancel, options, move |_| backend).await
+}
+
+/// The distinct, exactly pinned images the scheduled scenarios' checks run in.
+fn evaluation_images(pack: &Pack) -> Vec<String> {
+    images_for(&pack.scenarios)
+}
+
+/// The distinct, exactly pinned images the given scenarios' checks run in.
+pub(crate) fn images_for<'a>(scenarios: impl IntoIterator<Item = &'a Scenario>) -> Vec<String> {
+    let mut images = std::collections::BTreeSet::new();
+    for scenario in scenarios {
+        if let Some(evaluation) = &scenario.evaluation {
+            for image in [&evaluation.checker_image, &evaluation.candidate_image] {
+                if let Ok(reference) = image.pinned_reference() {
+                    images.insert(reference);
+                }
+            }
+        }
+    }
+    images.into_iter().collect()
+}
+
+/// Why independent checks cannot run here, or `None` when they can: the
+/// backend must support them and every pinned image must already be on this
+/// machine. Never downloads anything. `unsupported_hint` finishes the sentence
+/// about a backend that cannot run checks.
+pub(crate) async fn evaluation_refusal(
+    backend: &dyn Backend,
+    images: &[String],
+    unsupported_hint: &str,
+) -> Option<String> {
+    if !backend.supports_evaluation() {
+        return Some(format!(
+            "the selected backend cannot run the independent checks these scenarios need \
+             (they run in isolated Docker containers); {unsupported_hint}"
+        ));
+    }
+    backend.prepare_evaluation(images).await.err().map(|error| {
+        let pulls: String = images
+            .iter()
+            .map(|image| format!("\n  docker pull {image}"))
+            .collect();
+        format!(
+            "the independent checks need these images on this machine and at least one \
+             is missing ({error}). Nothing is downloaded for you; fetch them yourself, \
+             for example:{pulls}"
+        )
+    })
+}
+
+async fn run_inner(
+    args: &RunArgs,
+    events: UnboundedSender<RunEvent>,
+    cancel: CancellationToken,
+    options: &RunOptions,
+    make_backend: impl FnOnce(&str) -> Box<dyn Backend>,
+) -> Result<RunResult, RunError> {
     let defs = apply_overrides(defaults(), &args.margins).map_err(RunError::Usage)?;
     let ResolvedPack { pack, notice } = resolve_pack(&args.pack)?;
+    let coverage = match crate::qualification::eligible_scenarios(&pack) {
+        Ok((_, coverage)) => coverage,
+        Err(crate::error::PackError::NoQualifiedScenarios { coverage }) => {
+            let _ = events.send(RunEvent::Coverage {
+                report: coverage.clone(),
+            });
+            return Err(crate::error::PackError::NoQualifiedScenarios { coverage }.into());
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let _ = events.send(RunEvent::Coverage {
+        report: coverage.clone(),
+    });
     let baseline = load_variant("baseline", &args.baseline)?;
     let candidate = load_variant("candidate", &args.candidate)?;
     let assistants = build_assistants(args)?;
-    check_pack(&assistants, &pack)?;
+    let mut scheduled_pack = pack.clone();
+    scheduled_pack.scenarios.retain(|s| {
+        coverage
+            .scenarios
+            .iter()
+            .any(|c| c.eligible && c.scenario_id == s.id)
+    });
+    check_pack(&assistants, &scheduled_pack)?;
 
     let now = Utc::now();
     let run_id = format!(
@@ -101,12 +195,23 @@ pub async fn run_with(
         now.format("%Y%m%dT%H%M%SZ"),
         rand::random::<u16>()
     );
-    let backend = build_backend(args.backend, &run_id, PREWARM);
+    let backend = make_backend(&run_id);
     check_isolation(&assistants, backend.isolates())?;
     if let Err(err) = prepare(backend.as_ref(), &assistants).await {
         // Preparing may have started pooled sandboxes.
         let _ = backend.shutdown().await;
         return Err(err);
+    }
+    // Scenarios graded by independent checks need isolated containers and their
+    // images already on this machine. Find out now, before any assistant time or
+    // money is spent, and never download anything on the user's behalf.
+    let images = evaluation_images(&scheduled_pack);
+    if !images.is_empty()
+        && let Some(message) =
+            evaluation_refusal(backend.as_ref(), &images, "use --backend docker").await
+    {
+        let _ = backend.shutdown().await;
+        return Err(RunError::Usage(message));
     }
 
     let plan = Plan {
@@ -114,6 +219,7 @@ pub async fn run_with(
         options,
         defs,
         pack,
+        coverage,
         notice,
         baseline,
         candidate,
@@ -207,6 +313,7 @@ struct Plan<'a> {
     options: &'a RunOptions,
     defs: Vec<MeasureDef>,
     pack: Pack,
+    coverage: crate::qualification::CoverageReport,
     notice: Option<String>,
     baseline: VariantFiles,
     candidate: VariantFiles,
@@ -224,10 +331,19 @@ struct WorkItem<'a> {
 }
 
 impl Plan<'_> {
+    fn scheduled_scenarios(&self) -> impl Iterator<Item = &Scenario> {
+        self.pack.scenarios.iter().filter(|s| {
+            self.coverage
+                .scenarios
+                .iter()
+                .any(|c| c.eligible && c.scenario_id == s.id)
+        })
+    }
+
     fn work_items(&self) -> Vec<WorkItem<'_>> {
         let mut items = Vec::new();
         for assistant in 0..self.assistants.len() {
-            for scenario in &self.pack.scenarios {
+            for scenario in self.scheduled_scenarios() {
                 for trial_index in 0..self.args.trials {
                     for variant in VARIANTS {
                         items.push(WorkItem {
@@ -353,9 +469,7 @@ impl Plan<'_> {
             .map(|a| (a.name().to_owned(), a.model().map(str::to_owned)))
             .collect();
         let weights: HashMap<String, f64> = self
-            .pack
-            .scenarios
-            .iter()
+            .scheduled_scenarios()
             .map(|s| (s.id.clone(), s.weight))
             .collect();
         let summary = summarize(
@@ -379,11 +493,7 @@ impl Plan<'_> {
             files: files.manifest(),
         };
         Manifest {
-            coverage: match crate::qualification::eligible_scenarios(&self.pack) {
-                Ok((_, coverage))
-                | Err(crate::error::PackError::NoQualifiedScenarios { coverage }) => coverage,
-                Err(_) => unreachable!("coverage inventory only returns NoQualifiedScenarios"),
-            },
+            coverage: self.coverage.clone(),
             grading: self
                 .pack
                 .scenarios
@@ -456,13 +566,17 @@ mod tests {
 
     #[test]
     fn manifest_declares_only_real_evaluation_images_and_keeps_coverage() {
-        let mut pack =
-            crate::pack::load_pack(&Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/starter"))
-                .unwrap();
+        let mut pack = crate::pack::load_pack(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/information-security"),
+        )
+        .unwrap();
         let fixture: toml::Table = toml::from_str(include_str!(
             "../tests/fixtures/qualification/scenario.toml"
         ))
         .unwrap();
+        for scenario in &mut pack.scenarios {
+            scenario.evaluation = None;
+        }
         pack.scenarios[0].evaluation = Some(fixture["evaluation"].clone().try_into().unwrap());
         pack.scenarios[0].grading_digest = crate::qualification::grading_digest(&pack.scenarios[0]);
         let args = RunArgs {
@@ -481,6 +595,11 @@ mod tests {
             args: &args,
             options: &options,
             defs: defaults(),
+            coverage: match crate::qualification::eligible_scenarios(&pack) {
+                Ok((_, coverage))
+                | Err(crate::error::PackError::NoQualifiedScenarios { coverage }) => coverage,
+                Err(error) => panic!("{error}"),
+            },
             pack,
             notice: None,
             baseline: VariantFiles::default(),
@@ -594,9 +713,10 @@ mod tests {
     #[test]
     fn mock_refuses_pack_without_known_good() {
         let assistants: Vec<Box<dyn Assistant>> = vec![Box::new(MockAssistant::new(None).unwrap())];
-        let mut pack =
-            crate::pack::load_pack(&Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/starter"))
-                .unwrap();
+        let mut pack = crate::pack::load_pack(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/information-security"),
+        )
+        .unwrap();
         assert!(check_pack(&assistants, &pack).is_ok());
         pack.scenarios[0].known_good = None;
         let err = check_pack(&assistants, &pack).unwrap_err();
