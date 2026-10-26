@@ -227,5 +227,6 @@ fn record(fixture: &DemoFixture, run_id: &str, variant: Variant, trial_index: u3
             Vec::new()
         },
         error,
+        network: None,
     }
 }

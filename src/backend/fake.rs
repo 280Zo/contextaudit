@@ -1,7 +1,7 @@
 //! A scripted backend for runner tests. Exec results come back in the order
 //! they were pushed, and every call is recorded.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -11,6 +11,7 @@ use super::{Backend, ExecResult, Sandbox};
 use crate::assistant::{ImageRef, Invocation, StagedFile};
 use crate::error::BackendError;
 use crate::evaluation::{EvaluationExecution, EvaluationRequest};
+use crate::network::{NetworkEvidence, NetworkPolicy};
 
 /// Full inert request snapshot, with structured metadata encoded as JSON.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +35,14 @@ pub enum FakeCall {
     Acquire {
         sandbox: usize,
         image: ImageRef,
+    },
+    AcquireNetworked {
+        sandbox: usize,
+        image: ImageRef,
+        hosts: Vec<String>,
+    },
+    NetworkEvidence {
+        sandbox: usize,
     },
     PutFiles {
         sandbox: usize,
@@ -64,6 +73,8 @@ pub type FakeStep = Result<ExecResult, String>;
 struct State {
     script: VecDeque<FakeStep>,
     evaluations: VecDeque<Result<EvaluationExecution, FakeEvaluationFailure>>,
+    network_evidence: VecDeque<NetworkEvidence>,
+    local_images: HashMap<String, ImageRef>,
     calls: Vec<FakeCall>,
     sandboxes: usize,
 }
@@ -72,6 +83,8 @@ struct State {
 pub struct FakeBackend {
     state: Arc<Mutex<State>>,
     isolates: bool,
+    network: bool,
+    images_missing: bool,
 }
 
 impl Default for FakeBackend {
@@ -86,11 +99,35 @@ impl FakeBackend {
         Self {
             state: Arc::default(),
             isolates: true,
+            network: false,
+            images_missing: false,
         }
     }
 
     pub fn with_isolation(mut self, isolates: bool) -> Self {
         self.isolates = isolates;
+        self
+    }
+
+    /// Makes `supports_network()` true so networked acquires are scripted.
+    pub fn with_network(mut self, network: bool) -> Self {
+        self.network = network;
+        self
+    }
+
+    pub fn push_network_evidence(&self, evidence: NetworkEvidence) {
+        self.lock().network_evidence.push_back(evidence);
+    }
+
+    /// Makes `resolve_local_image(tag)` answer with `image`.
+    pub fn with_local_image(self, tag: &str, image: ImageRef) -> Self {
+        self.lock().local_images.insert(tag.to_owned(), image);
+        self
+    }
+
+    /// Makes `prepare_evaluation` report a missing image.
+    pub fn with_missing_images(mut self) -> Self {
+        self.images_missing = true;
         self
     }
 
@@ -153,7 +190,18 @@ impl Backend for FakeBackend {
     }
 
     async fn prepare_evaluation(&self, _images: &[String]) -> Result<(), BackendError> {
+        if self.images_missing {
+            return Err(BackendError::Evaluation("an image is missing"));
+        }
         Ok(())
+    }
+
+    async fn resolve_local_image(&self, tag: &str) -> Result<ImageRef, BackendError> {
+        self.lock()
+            .local_images
+            .get(tag)
+            .cloned()
+            .ok_or_else(|| BackendError::Network(format!("no local image {tag:?}")))
     }
 
     async fn evaluate(
@@ -207,6 +255,32 @@ impl Backend for FakeBackend {
         state.calls.push(FakeCall::Acquire {
             sandbox: id,
             image: image.clone(),
+        });
+        Ok(Box::new(FakeSandbox {
+            id,
+            state: Arc::clone(&self.state),
+        }))
+    }
+
+    fn supports_network(&self) -> bool {
+        self.network
+    }
+
+    async fn acquire_networked(
+        &self,
+        image: &ImageRef,
+        policy: &NetworkPolicy,
+    ) -> Result<Box<dyn Sandbox>, BackendError> {
+        if !self.network {
+            return Err(BackendError::NetworkUnsupported);
+        }
+        let mut state = self.lock();
+        let id = state.sandboxes;
+        state.sandboxes += 1;
+        state.calls.push(FakeCall::AcquireNetworked {
+            sandbox: id,
+            image: image.clone(),
+            hosts: policy.allowed_hosts.clone(),
         });
         Ok(Box::new(FakeSandbox {
             id,
@@ -268,6 +342,14 @@ impl Sandbox for FakeSandbox {
             .calls
             .push(FakeCall::Destroy { sandbox: self.id });
         Ok(())
+    }
+
+    async fn network_evidence(&mut self) -> Result<Option<NetworkEvidence>, BackendError> {
+        let mut state = lock(&self.state);
+        state
+            .calls
+            .push(FakeCall::NetworkEvidence { sandbox: self.id });
+        Ok(state.network_evidence.pop_front())
     }
 }
 

@@ -1,0 +1,9 @@
+{
+  "name": "context-yield-claude-code-image",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Pins the exact Claude Code version installed in the context-yield assistant image.",
+  "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.308"
+  }
+}

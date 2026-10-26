@@ -12,7 +12,7 @@ use crate::artifacts::{
     AssistantInfo, MANIFEST_FILE, Manifest, PackInfo, SCHEMA, SUMMARY_FILE, Settings, TrialLog,
     VariantInfo, Variants, io_err, write_json,
 };
-use crate::assistant::{Assistant, build_assistant};
+use crate::assistant::{Assistant, build_assistant_with};
 use crate::backend::{Backend, build_backend};
 use crate::cli::{BackendKind, RunArgs};
 use crate::error::{ExitCode, RunError};
@@ -56,12 +56,16 @@ impl RunResult {
 #[derive(Debug, Clone)]
 pub struct RunOptions {
     pub resamples: usize,
+    /// The credential the command line already found and got approved, if the
+    /// chosen assistants need one.
+    pub credential: Option<crate::credentials::Credential>,
 }
 
 impl Default for RunOptions {
     fn default() -> Self {
         Self {
             resamples: RESAMPLES,
+            credential: None,
         }
     }
 }
@@ -179,7 +183,7 @@ async fn run_inner(
     });
     let baseline = load_variant("baseline", &args.baseline)?;
     let candidate = load_variant("candidate", &args.candidate)?;
-    let assistants = build_assistants(args)?;
+    let mut assistants = build_assistants(args, options)?;
     let mut scheduled_pack = pack.clone();
     scheduled_pack.scenarios.retain(|s| {
         coverage
@@ -197,10 +201,15 @@ async fn run_inner(
     );
     let backend = make_backend(&run_id);
     check_isolation(&assistants, backend.isolates())?;
-    if let Err(err) = prepare(backend.as_ref(), &assistants).await {
+    check_network(&assistants, backend.as_ref())?;
+    if let Err(err) = prepare(backend.as_ref(), &mut assistants).await {
         // Preparing may have started pooled sandboxes.
         let _ = backend.shutdown().await;
         return Err(err);
+    }
+    if let Some(message) = relay_image_refusal(&assistants, backend.as_ref()).await {
+        let _ = backend.shutdown().await;
+        return Err(RunError::Usage(message));
     }
     // Scenarios graded by independent checks need isolated containers and their
     // images already on this machine. Find out now, before any assistant time or
@@ -250,10 +259,34 @@ fn load_variant(which: &'static str, path: &Path) -> Result<VariantFiles, RunErr
     load_folder(path).map_err(|source| RunError::Variant { which, source })
 }
 
-fn build_assistants(args: &RunArgs) -> Result<Vec<Box<dyn Assistant>>, RunError> {
+fn build_assistants(
+    args: &RunArgs,
+    options: &RunOptions,
+) -> Result<Vec<Box<dyn Assistant>>, RunError> {
+    // The command line asks the user and passes the answer in the options. A
+    // caller that did not gets the same lookup with no question asked: the
+    // login is used only as --claude-login says.
+    let found;
+    let credential = if crate::credentials::needs_credential(&args.assistants) {
+        match &options.credential {
+            Some(credential) => Some(credential),
+            None => {
+                found = crate::credentials::resolve(
+                    &crate::credentials::SystemSources::from_environment(),
+                    crate::credentials::mode_for(args.claude_login, false),
+                    &mut |_| crate::credentials::Choice::No,
+                    &mut crate::credentials::mint_with_setup_token,
+                )
+                .map_err(|error| RunError::Usage(error.to_string()))?;
+                Some(&found)
+            }
+        }
+    } else {
+        None
+    };
     let mut built: Vec<Box<dyn Assistant>> = Vec::new();
     for spec in &args.assistants {
-        let assistant = build_assistant(spec)?;
+        let assistant = build_assistant_with(spec, credential)?;
         if built
             .iter()
             .any(|a| a.name() == assistant.name() && a.model() == assistant.model())
@@ -294,10 +327,81 @@ fn check_isolation(assistants: &[Box<dyn Assistant>], isolates: bool) -> Result<
     }
 }
 
-async fn prepare(backend: &dyn Backend, assistants: &[Box<dyn Assistant>]) -> Result<(), RunError> {
+/// Refuses assistants that need limited network access on a backend without it.
+fn check_network(assistants: &[Box<dyn Assistant>], backend: &dyn Backend) -> Result<(), RunError> {
+    match assistants
+        .iter()
+        .find(|a| a.network_policy().is_some() && !backend.supports_network())
+    {
+        Some(a) => Err(RunError::Usage(format!(
+            "assistant {} needs limited network access, which only the Docker backend provides; \
+             use --backend docker",
+            pair_label(a.as_ref())
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// Finds each locally built assistant image and tells the assistant exactly
+/// which image to use. Never downloads anything.
+async fn resolve_assistant_images(
+    assistants: &mut [Box<dyn Assistant>],
+    backend: &dyn Backend,
+) -> Result<(), RunError> {
+    for assistant in assistants.iter_mut() {
+        let Some(tag) = assistant.local_image_tag() else {
+            continue;
+        };
+        match backend.resolve_local_image(&tag).await {
+            Ok(image) => assistant.use_image(image),
+            Err(error) => {
+                let name = assistant.name().to_owned();
+                return Err(RunError::Usage(format!(
+                    "the image {tag:?} for assistant {name} was not found on this machine \
+                     ({error}). Nothing is downloaded for you; build it from the recipe in \
+                     assistants/{name}/ (see its README.md)"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Why the relay cannot start (its image is missing), or `None` when it can
+/// or when no assistant needs one.
+async fn relay_image_refusal(
+    assistants: &[Box<dyn Assistant>],
+    backend: &dyn Backend,
+) -> Option<String> {
+    if assistants.iter().all(|a| a.network_policy().is_none()) {
+        return None;
+    }
+    let image = crate::network::RELAY_IMAGE;
+    backend
+        .prepare_evaluation(&[image.to_owned()])
+        .await
+        .err()
+        .map(|error| {
+            format!(
+                "the network relay needs this image on this machine and it is missing \
+                 ({error}). Nothing is downloaded for you; fetch it yourself:\n  docker pull {image}"
+            )
+        })
+}
+
+async fn prepare(
+    backend: &dyn Backend,
+    assistants: &mut [Box<dyn Assistant>],
+) -> Result<(), RunError> {
     backend.check_available().await?;
+    resolve_assistant_images(assistants, backend).await?;
     let mut prepared = Vec::new();
-    for assistant in assistants {
+    for assistant in assistants.iter() {
+        // Networked sandboxes are created fresh for each trial, never pooled,
+        // and their local image was just found, so there is nothing to prepare.
+        if assistant.network_policy().is_some() {
+            continue;
+        }
         let image = assistant.image();
         if !prepared.contains(&image) {
             backend.prepare_image(&image).await?;
@@ -563,6 +667,7 @@ mod tests {
     use crate::assistant::mock::MockAssistant;
     use crate::assistant::{AssistantOutput, ImageRef, Invocation, StagedFile};
     use crate::backend::ExecResult;
+    use crate::backend::fake::FakeBackend;
 
     #[test]
     fn manifest_declares_only_real_evaluation_images_and_keeps_coverage() {
@@ -588,6 +693,7 @@ mod tests {
             output: PathBuf::new(),
             backend: BackendKind::Local,
             blocking: false,
+            claude_login: None,
             margins: Vec::new(),
         };
         let options = RunOptions::default();
@@ -735,10 +841,134 @@ mod tests {
             output: PathBuf::new(),
             backend: BackendKind::Local,
             blocking: false,
+            claude_login: None,
             margins: Vec::new(),
         };
-        let err = build_assistants(&args).err().unwrap();
+        let err = build_assistants(&args, &RunOptions::default())
+            .err()
+            .unwrap();
         assert!(matches!(err, RunError::Usage(_)), "{err:?}");
         assert!(err.to_string().contains("mock/aware"), "{err}");
+    }
+
+    /// An assistant that needs limited network access and a locally built image.
+    struct Netty {
+        mock: MockAssistant,
+        image: ImageRef,
+    }
+
+    impl Netty {
+        fn boxed() -> Box<dyn Assistant> {
+            let mock = MockAssistant::new(None).unwrap();
+            let image = mock.image();
+            Box::new(Self { mock, image })
+        }
+    }
+
+    impl Assistant for Netty {
+        fn name(&self) -> &str {
+            "netty"
+        }
+        fn model(&self) -> Option<&str> {
+            None
+        }
+        fn image(&self) -> ImageRef {
+            self.image.clone()
+        }
+        fn native_paths(&self) -> &[&'static str] {
+            self.mock.native_paths()
+        }
+        fn requires_isolation(&self) -> bool {
+            true
+        }
+        fn stage_files(&self, s: &Scenario) -> Vec<StagedFile> {
+            self.mock.stage_files(s)
+        }
+        fn invocation(&self, s: &Scenario) -> Invocation {
+            self.mock.invocation(s)
+        }
+        fn parse_output(&self, e: &ExecResult) -> AssistantOutput {
+            self.mock.parse_output(e)
+        }
+        fn network_policy(&self) -> Option<crate::network::NetworkPolicy> {
+            Some(crate::network::NetworkPolicy::new(&["api.example.test"]).unwrap())
+        }
+        fn local_image_tag(&self) -> Option<String> {
+            Some("ctxy/netty:1".to_owned())
+        }
+        fn use_image(&mut self, image: ImageRef) {
+            self.image = image;
+        }
+    }
+
+    fn plain() -> Box<dyn Assistant> {
+        Box::new(MockAssistant::new(None).unwrap())
+    }
+
+    #[test]
+    fn local_backend_is_refused_for_a_networked_assistant() {
+        let assistants = vec![plain(), Netty::boxed()];
+        let err = check_network(&assistants, &FakeBackend::new()).unwrap_err();
+        assert!(matches!(err, RunError::Usage(_)), "{err:?}");
+        assert!(err.to_string().contains("--backend docker"), "{err}");
+        assert!(err.to_string().contains("netty"), "{err}");
+        assert!(check_network(&assistants, &FakeBackend::new().with_network(true)).is_ok());
+        assert!(check_network(&assistants[..1], &FakeBackend::new()).is_ok());
+    }
+
+    #[tokio::test]
+    async fn the_resolved_image_replaces_the_adapters_image() {
+        let resolved = ImageRef {
+            name: "ctxy/netty".into(),
+            digest: format!("sha256:{}", "d".repeat(64)),
+        };
+        let fake = FakeBackend::new().with_local_image("ctxy/netty:1", resolved.clone());
+        let mut assistants = vec![plain(), Netty::boxed()];
+        let untouched = assistants[0].image();
+        resolve_assistant_images(&mut assistants, &fake)
+            .await
+            .unwrap();
+        assert_eq!(assistants[1].image(), resolved);
+        assert_eq!(assistants[0].image(), untouched);
+    }
+
+    #[tokio::test]
+    async fn a_missing_local_image_says_where_the_recipe_is_and_downloads_nothing() {
+        let fake = FakeBackend::new();
+        let mut assistants = vec![Netty::boxed()];
+        let err = resolve_assistant_images(&mut assistants, &fake)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, RunError::Usage(_)), "{err:?}");
+        let text = err.to_string();
+        assert!(text.contains("ctxy/netty:1"), "{text}");
+        assert!(text.contains("assistants/netty"), "{text}");
+        assert!(text.contains("Nothing is downloaded"), "{text}");
+        assert!(
+            !fake
+                .calls()
+                .iter()
+                .any(|c| matches!(c, crate::backend::fake::FakeCall::PrepareImage(_)))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_missing_relay_image_prints_a_pull_command_and_downloads_nothing() {
+        let missing = FakeBackend::new().with_missing_images();
+        let assistants = vec![Netty::boxed()];
+        let text = relay_image_refusal(&assistants, &missing)
+            .await
+            .expect("a refusal");
+        assert!(
+            text.contains(&format!("docker pull {}", crate::network::RELAY_IMAGE)),
+            "{text}"
+        );
+        assert!(text.contains("Nothing is downloaded"), "{text}");
+        assert!(
+            relay_image_refusal(&assistants, &FakeBackend::new())
+                .await
+                .is_none()
+        );
+        assert!(relay_image_refusal(&[plain()], &missing).await.is_none());
     }
 }

@@ -1,10 +1,13 @@
+pub mod claude_code;
 pub mod mock;
 
 use serde::{Deserialize, Serialize};
 
 use crate::backend::ExecResult;
 use crate::cli::AssistantSpec;
+use crate::credentials::Credential;
 use crate::error::AssistantError;
+use crate::network::NetworkPolicy;
 use crate::pack::{Pack, Scenario};
 
 /// A container image pinned by digest.
@@ -140,12 +143,42 @@ pub trait Assistant: Send + Sync {
     fn check_pack(&self, _pack: &Pack) -> Result<(), AssistantError> {
         Ok(())
     }
+    /// The only network access this assistant gets, or `None` for none at all.
+    fn network_policy(&self) -> Option<NetworkPolicy> {
+        None
+    }
+    /// Values that must never appear in logs, errors or results.
+    fn secrets(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// A locally built image tag to resolve to an exact image before the run.
+    fn local_image_tag(&self) -> Option<String> {
+        None
+    }
+    /// Receives the exact image resolved from [`Assistant::local_image_tag`].
+    fn use_image(&mut self, _image: ImageRef) {}
 }
 
 /// Builds the assistant adapter named by `spec`.
 pub fn build_assistant(spec: &AssistantSpec) -> Result<Box<dyn Assistant>, AssistantError> {
+    build_assistant_with(spec, None)
+}
+
+/// [`build_assistant`] for an assistant that needs a credential. Assistants
+/// with no use for one ignore it.
+pub fn build_assistant_with(
+    spec: &AssistantSpec,
+    credential: Option<&Credential>,
+) -> Result<Box<dyn Assistant>, AssistantError> {
     match spec.name.as_str() {
         mock::NAME => Ok(Box::new(mock::MockAssistant::new(spec.model.as_deref())?)),
+        claude_code::NAME => {
+            let credential = credential.ok_or(AssistantError::NeedsCredential)?;
+            Ok(Box::new(claude_code::ClaudeCodeAssistant::new(
+                spec.model.as_deref(),
+                credential.clone(),
+            )))
+        }
         other => Err(AssistantError::Unknown(other.to_owned())),
     }
 }

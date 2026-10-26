@@ -36,6 +36,7 @@ impl Fixture {
             output: dir.path().join("out"),
             backend: BackendKind::Local,
             blocking: false,
+            claude_login: None,
             margins: Vec::new(),
         };
         support::synthetic_pack(&args.pack, 5);

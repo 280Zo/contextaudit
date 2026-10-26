@@ -11,6 +11,7 @@ use crate::check::{CheckMethod, CheckResult, Grade, extract_code, grade, run_dia
 use crate::contamination::find_fingerprints;
 use crate::error::BackendError;
 use crate::evaluation::protocol::decode_result;
+use crate::network::NetworkEvidence;
 use crate::pack::Scenario;
 use crate::variant::{Variant, VariantFiles};
 
@@ -44,6 +45,9 @@ pub struct TrialRecord {
     pub truncated: bool,
     pub fingerprints: Vec<String>,
     pub error: Option<String>,
+    /// What the network relay allowed and refused; absent without a relay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<NetworkEvidence>,
 }
 
 /// Everything one trial needs. `install` is already filtered to the
@@ -66,6 +70,23 @@ const STDERR_EXCERPT_BYTES: usize = 200;
 /// Runs one trial in a fresh sandbox and scores it. Never fails: problems
 /// become an `Error` outcome. The sandbox is always destroyed once acquired.
 pub async fn run_trial(ctx: &TrialContext<'_>) -> TrialRecord {
+    let mut record = run_trial_unscrubbed(ctx).await;
+    let secrets = ctx.assistant.secrets();
+    record.error = record.error.map(|error| scrub(&error, &secrets));
+    record
+}
+
+/// Replaces every occurrence of each secret with a fixed marker.
+fn scrub(text: &str, secrets: &[String]) -> String {
+    secrets
+        .iter()
+        .filter(|secret| !secret.is_empty())
+        .fold(text.to_owned(), |text, secret| {
+            text.replace(secret.as_str(), "[redacted]")
+        })
+}
+
+async fn run_trial_unscrubbed(ctx: &TrialContext<'_>) -> TrialRecord {
     let assistant = ctx.assistant;
     let mut record = TrialRecord {
         schema: crate::artifacts::SCHEMA,
@@ -84,13 +105,23 @@ pub async fn run_trial(ctx: &TrialContext<'_>) -> TrialRecord {
         truncated: false,
         fingerprints: Vec::new(),
         error: None,
+        network: None,
     };
 
     let files = match staged_files(ctx) {
         Ok(files) => files,
         Err(message) => return fail(record, message),
     };
-    let mut sandbox = match ctx.backend.acquire(&assistant.image()).await {
+    let policy = assistant.network_policy();
+    let acquired = match &policy {
+        Some(policy) => {
+            ctx.backend
+                .acquire_networked(&assistant.image(), policy)
+                .await
+        }
+        None => ctx.backend.acquire(&assistant.image()).await,
+    };
+    let mut sandbox = match acquired {
         Ok(sandbox) => sandbox,
         Err(err) => return fail(record, err.to_string()),
     };
@@ -101,6 +132,14 @@ pub async fn run_trial(ctx: &TrialContext<'_>) -> TrialRecord {
             .map_err(|err| err.to_string()),
         Err(err) => Err(err.to_string()),
     };
+    // Read before the sandbox goes away; without evidence a networked trial is not trusted.
+    let mut evidence_error = None;
+    if policy.is_some() {
+        match sandbox.network_evidence().await {
+            Ok(evidence) => record.network = evidence,
+            Err(err) => evidence_error = Some(format!("network evidence unavailable: {err}")),
+        }
+    }
     let cleanup = sandbox.destroy().await;
 
     match executed {
@@ -111,6 +150,13 @@ pub async fn run_trial(ctx: &TrialContext<'_>) -> TrialRecord {
             }
         }
         Err(message) => record.error = Some(message),
+    }
+    if let Some(message) = evidence_error {
+        record.outcome = Outcome::Error;
+        record.error = Some(match record.error.take() {
+            Some(error) => format!("{error}; {message}"),
+            None => message,
+        });
     }
     if let Err(err) = cleanup {
         record.error = Some(match record.error.take() {
@@ -385,6 +431,7 @@ mod tests {
             truncated: false,
             fingerprints: vec![],
             error: None,
+            network: None,
         };
         score(&mut record, &ctx, &exec(response, Some(0), false));
         record
@@ -1229,5 +1276,127 @@ mod tests {
         }
         let de: StrDeserializer<'_, Error> = "Pass".into_deserializer();
         assert!(Outcome::deserialize(de).is_err());
+    }
+
+    /// The mock, plus a network policy and a secret, to drive the network path.
+    struct Networked(MockAssistant);
+
+    impl Assistant for Networked {
+        fn name(&self) -> &str {
+            self.0.name()
+        }
+        fn model(&self) -> Option<&str> {
+            self.0.model()
+        }
+        fn image(&self) -> ImageRef {
+            self.0.image()
+        }
+        fn native_paths(&self) -> &[&'static str] {
+            self.0.native_paths()
+        }
+        fn requires_isolation(&self) -> bool {
+            true
+        }
+        fn stage_files(&self, s: &Scenario) -> Vec<StagedFile> {
+            self.0.stage_files(s)
+        }
+        fn invocation(&self, s: &Scenario) -> crate::assistant::Invocation {
+            self.0.invocation(s)
+        }
+        fn parse_output(&self, e: &ExecResult) -> crate::assistant::AssistantOutput {
+            self.0.parse_output(e)
+        }
+        fn network_policy(&self) -> Option<crate::network::NetworkPolicy> {
+            Some(crate::network::NetworkPolicy::new(&["api.example.test"]).unwrap())
+        }
+        fn secrets(&self) -> Vec<String> {
+            vec!["sk-test-SENTINEL".to_owned()]
+        }
+    }
+
+    async fn run_networked(fake: &FakeBackend) -> TrialRecord {
+        let assistant = Networked(MockAssistant::new(None).unwrap());
+        let scenario = scenario();
+        let install = VariantFiles::default();
+        let ctx = TrialContext {
+            run_id: "run-1",
+            backend: fake,
+            assistant: &assistant,
+            scenario: &scenario,
+            variant: Variant::None,
+            install: &install,
+            trial_index: 0,
+            pack_fingerprints: &[],
+            timeout: Duration::from_secs(300),
+        };
+        run_trial(&ctx).await
+    }
+
+    #[tokio::test]
+    async fn trial_uses_acquire_networked_when_assistant_has_a_policy() {
+        let fake = FakeBackend::new().with_network(true);
+        fake.push_result(exec(GOOD, Some(0), false));
+        run_networked(&fake).await;
+        let calls = fake.calls();
+        assert!(calls.iter().any(|c| matches!(
+            c,
+            FakeCall::AcquireNetworked { hosts, .. } if hosts == &["api.example.test"]
+        )));
+        assert!(!calls.iter().any(|c| matches!(c, FakeCall::Acquire { .. })));
+    }
+
+    #[tokio::test]
+    async fn trial_records_network_evidence_before_destroying_the_sandbox() {
+        let fake = FakeBackend::new().with_network(true);
+        fake.push_result(exec(GOOD, Some(0), false));
+        let evidence = NetworkEvidence {
+            allowed: BTreeMap::from([("api.example.test".to_owned(), 3)]),
+            refused: BTreeMap::from([("other.test".to_owned(), 1)]),
+        };
+        fake.push_network_evidence(evidence.clone());
+        let record = run_networked(&fake).await;
+        assert_eq!(record.network, Some(evidence));
+        let calls = fake.calls();
+        let asked = calls
+            .iter()
+            .position(|c| matches!(c, FakeCall::NetworkEvidence { .. }))
+            .expect("evidence requested");
+        let destroyed = calls
+            .iter()
+            .position(|c| matches!(c, FakeCall::Destroy { .. }))
+            .expect("destroyed");
+        assert!(asked < destroyed);
+    }
+
+    #[tokio::test]
+    async fn a_trial_without_a_policy_never_asks_for_network_evidence() {
+        let fake = FakeBackend::new();
+        fake.push_result(exec(GOOD, Some(0), false));
+        let record = run_fake(&fake).await;
+        assert_eq!(record.network, None);
+        assert!(
+            !fake
+                .calls()
+                .iter()
+                .any(|c| matches!(c, FakeCall::NetworkEvidence { .. }))
+        );
+    }
+
+    #[tokio::test]
+    async fn secrets_are_scrubbed_from_error_messages() {
+        let fake = FakeBackend::new().with_network(true);
+        let mut failed = exec("", Some(1), false);
+        failed.stderr = b"auth failed for sk-test-SENTINEL, retry".to_vec();
+        fake.push_result(failed);
+        let record = run_networked(&fake).await;
+        let error = record.error.expect("an error");
+        assert!(!error.contains("sk-test-SENTINEL"), "{error}");
+        assert!(error.contains("exited with code 1"), "{error}");
+
+        let fake = FakeBackend::new().with_network(true);
+        fake.push_error("could not reach sk-test-SENTINEL");
+        let record = run_networked(&fake).await;
+        let error = record.error.expect("an error");
+        assert!(!error.contains("sk-test-SENTINEL"), "{error}");
     }
 }

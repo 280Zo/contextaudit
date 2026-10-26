@@ -34,8 +34,12 @@ pub enum ParseError {
 /// Errors from building an assistant adapter.
 #[derive(Debug, thiserror::Error)]
 pub enum AssistantError {
-    #[error("unknown assistant {0:?}: expected one of mock")]
+    #[error("unknown assistant {0:?}: expected one of mock, claude-code")]
     Unknown(String),
+    #[error(
+        "the claude-code assistant can only be built with a credential, which the run finds first"
+    )]
+    NeedsCredential,
     #[error("invalid mock mode {0:?}: expected one of aware, vulnerable, safe, empty")]
     MockMode(String),
     #[error(
@@ -230,6 +234,10 @@ pub enum BackendError {
     Exec(String),
     #[error("backend is shut down; no new sandboxes can be acquired")]
     ShutDown,
+    #[error("this backend cannot give an assistant limited network access")]
+    NetworkUnsupported,
+    #[error("network setup failed: {0}")]
+    Network(String),
 }
 
 /// Errors that stop a run. Every variant except `Io` and `Json` (and a

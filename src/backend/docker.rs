@@ -1,6 +1,7 @@
 //! Runs each trial in a fresh, network-less Docker container.
 
 mod evaluation;
+mod network;
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -61,8 +62,11 @@ struct Shared {
     closed: AtomicBool,
     evaluation_used: AtomicBool,
     evaluation_cleanup_failed: AtomicBool,
+    network_used: AtomicBool,
     #[cfg(test)]
     evaluation_daemon: Mutex<Option<Arc<dyn evaluation::EvaluationDaemon>>>,
+    #[cfg(test)]
+    network_daemon: Mutex<Option<Arc<dyn network::RelayDaemon>>>,
     #[cfg(test)]
     label_sweep: Mutex<Option<tests::LabelSweep>>,
 }
@@ -250,6 +254,27 @@ impl Backend for DockerBackend {
         }
     }
 
+    fn supports_network(&self) -> bool {
+        true
+    }
+
+    async fn acquire_networked(
+        &self,
+        image: &ImageRef,
+        policy: &crate::network::NetworkPolicy,
+    ) -> Result<Box<dyn Sandbox>, BackendError> {
+        network::acquire_networked(self, image, policy).await
+    }
+
+    async fn resolve_local_image(&self, tag: &str) -> Result<ImageRef, BackendError> {
+        let docker = self.client()?;
+        let inspected = docker
+            .inspect_image(tag)
+            .await
+            .map_err(docker_err("inspect image"))?;
+        image_ref_from_inspect(tag, inspected.id.as_deref())
+    }
+
     async fn prepare_image(&self, image: &ImageRef) -> Result<(), BackendError> {
         let docker = self.client()?;
         let reference = image_ref(image)?;
@@ -305,8 +330,14 @@ impl Backend for DockerBackend {
         } else {
             Ok(())
         };
+        let relay_networks = if self.shared.network_used.load(Ordering::SeqCst) {
+            network::sweep(self).await
+        } else {
+            Ok(())
+        };
         containers?;
         networks?;
+        relay_networks?;
         if self.shared.evaluation_cleanup_failed.load(Ordering::SeqCst) {
             return Err(BackendError::Evaluation(
                 "cleanup failed during an evaluation",
@@ -508,6 +539,24 @@ fn image_ref(image: &ImageRef) -> Result<String, BackendError> {
     image.pinned_reference()
 }
 
+/// The exact identity of a locally built image: the repository part of its
+/// tag plus the image ID Docker reported for it.
+fn image_ref_from_inspect(tag: &str, id: Option<&str>) -> Result<ImageRef, BackendError> {
+    let id = id.unwrap_or_default();
+    let candidate = ImageRef {
+        name: tag.to_owned(),
+        digest: id.to_owned(),
+    };
+    // Reuses the shared name and digest validation; the repository is whatever
+    // precedes the `@` once any tag has been dropped.
+    let pinned = candidate.pinned_reference()?;
+    let repository = pinned.split('@').next().unwrap_or_default();
+    Ok(ImageRef {
+        name: repository.to_owned(),
+        digest: id.to_owned(),
+    })
+}
+
 /// A tar archive, extracted at `/`, holding `work/` and every staged file
 /// under it, owned by nobody (65534). Folders are 0755, files 0644.
 fn build_tar(files: &[StagedFile]) -> Result<Vec<u8>, BackendError> {
@@ -620,6 +669,27 @@ mod tests {
                 format!("{repo}@{digest}")
             );
         }
+    }
+
+    #[test]
+    fn a_local_image_is_identified_by_its_repository_and_image_id() {
+        let id = format!("sha256:{HEX}");
+        for (tag, repo) in [
+            (
+                "context-yield/claude-code:2.1.308",
+                "context-yield/claude-code",
+            ),
+            ("tool", "tool"),
+            ("localhost:5000/team/tool:2", "localhost:5000/team/tool"),
+        ] {
+            let image = image_ref_from_inspect(tag, Some(&id)).unwrap();
+            assert_eq!(image, img(repo, &id), "{tag}");
+            assert_eq!(image.pinned_reference().unwrap(), format!("{repo}@{id}"));
+        }
+        for bad in [None, Some(""), Some("sha256:abc"), Some("not-an-id")] {
+            assert!(image_ref_from_inspect("tool:1", bad).is_err(), "{bad:?}");
+        }
+        assert!(image_ref_from_inspect(":1", Some(&id)).is_err());
     }
 
     #[test]

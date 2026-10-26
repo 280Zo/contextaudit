@@ -35,6 +35,7 @@ fn setup(baseline: &str, candidate: &str) -> (TempDir, RunArgs) {
         output: dir.path().join("out"),
         backend: BackendKind::Local,
         blocking: false,
+        claude_login: None,
         margins: Vec::new(),
     };
     (dir, args)

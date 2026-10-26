@@ -177,6 +177,7 @@ mod tests {
             truncated: false,
             fingerprints: Vec::new(),
             error: Some("cleanup failed: x".into()),
+            network: None,
         }
     }
 

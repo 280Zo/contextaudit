@@ -246,6 +246,7 @@ mod tests {
             truncated: false,
             fingerprints: Vec::new(),
             error: None,
+            network: None,
         }
     }
 

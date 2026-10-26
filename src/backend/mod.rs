@@ -10,6 +10,7 @@ use async_trait::async_trait;
 use crate::assistant::{ImageRef, Invocation, StagedFile};
 use crate::cli::BackendKind;
 use crate::error::BackendError;
+use crate::network::{NetworkEvidence, NetworkPolicy};
 
 /// Most bytes kept from each of stdout and stderr; the rest is read and dropped.
 pub const MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
@@ -50,6 +51,24 @@ pub trait Backend: Send + Sync {
     async fn check_available(&self) -> Result<(), BackendError>;
     async fn prepare_image(&self, image: &ImageRef) -> Result<(), BackendError>;
     async fn acquire(&self, image: &ImageRef) -> Result<Box<dyn Sandbox>, BackendError>;
+    /// Whether [`Backend::acquire_networked`] works on this backend.
+    fn supports_network(&self) -> bool {
+        false
+    }
+    /// Like [`Backend::acquire`], but the sandbox may reach only the hosts in
+    /// `policy`, through an allow-list relay that belongs to this sandbox.
+    async fn acquire_networked(
+        &self,
+        _image: &ImageRef,
+        _policy: &NetworkPolicy,
+    ) -> Result<Box<dyn Sandbox>, BackendError> {
+        Err(BackendError::NetworkUnsupported)
+    }
+    /// Finds a locally built image by tag and returns its exact identity.
+    /// Never downloads anything.
+    async fn resolve_local_image(&self, _tag: &str) -> Result<ImageRef, BackendError> {
+        Err(BackendError::NetworkUnsupported)
+    }
     /// Removes everything this run created, including idle pooled sandboxes.
     async fn shutdown(&self) -> Result<(), BackendError>;
     /// Whether sandboxes are isolated from the host (network, files, environment).
@@ -67,6 +86,11 @@ pub trait Sandbox: Send {
         timeout: Duration,
     ) -> Result<ExecResult, BackendError>;
     async fn destroy(self: Box<Self>) -> Result<(), BackendError>;
+    /// What the sandbox's network relay allowed and refused. `None` when the
+    /// sandbox had no relay. Call after `exec` and before `destroy`.
+    async fn network_evidence(&mut self) -> Result<Option<NetworkEvidence>, BackendError> {
+        Ok(None)
+    }
 }
 
 /// Builds the backend for `kind`. `prewarm` is clamped to 0..=10 and only used by Docker.

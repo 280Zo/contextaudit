@@ -1,13 +1,17 @@
 #![forbid(unsafe_code)]
 
+use std::io::IsTerminal;
+
 use clap::Parser;
 use context_yield::cli::{
     BackendKind, Cli, Command, DemoArgs, DownloadablePack, FetchArgs, PackCommand, QualifyArgs,
     RunArgs,
 };
+use context_yield::credentials::{self, Credential};
 use context_yield::error::{ExitCode, RunError};
 use context_yield::pack::securityeval::{self, FetchOutcome};
 use context_yield::render::plain::PlainRenderer;
+use context_yield::runner::RunOptions;
 use tokio_util::sync::CancellationToken;
 
 fn main() -> std::process::ExitCode {
@@ -115,7 +119,42 @@ async fn qualify(args: QualifyArgs) -> ExitCode {
     }
 }
 
+/// Finds the Claude credential before anything starts, asking first when the
+/// existing login would be used. Prints which credential it chose, never its value.
+fn choose_credential(args: &RunArgs) -> Result<Option<Credential>, ExitCode> {
+    if !credentials::needs_credential(&args.assistants) {
+        return Ok(None);
+    }
+    let interactive = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+    let mode = credentials::mode_for(args.claude_login, interactive);
+    let chosen = credentials::resolve(
+        &credentials::SystemSources::from_environment(),
+        mode,
+        &mut |offer| {
+            credentials::prompt_choice(offer, &mut std::io::stdin().lock(), &mut std::io::stderr())
+        },
+        &mut credentials::mint_with_setup_token,
+    );
+    match chosen {
+        Ok(credential) => {
+            eprintln!("Claude credential: {}", credential.describe());
+            Ok(Some(credential))
+        }
+        Err(error) => {
+            eprintln!("error: {error}");
+            Err(ExitCode::Usage)
+        }
+    }
+}
+
 async fn run(args: RunArgs) -> ExitCode {
+    let options = match choose_credential(&args) {
+        Ok(credential) => RunOptions {
+            credential,
+            ..RunOptions::default()
+        },
+        Err(code) => return code,
+    };
     let cancel = CancellationToken::new();
     tokio::spawn(watch_ctrl_c(cancel.clone()));
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -134,7 +173,7 @@ async fn run(args: RunArgs) -> ExitCode {
         renderer
     });
 
-    let result = context_yield::runner::run(&args, tx, cancel).await;
+    let result = context_yield::runner::run_with(&args, tx, cancel, &options).await;
     let renderer = render.await;
     match result {
         Ok(result) => {

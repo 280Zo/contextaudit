@@ -143,6 +143,10 @@ pub struct RunArgs {
     /// Exit 3 when the verdict is a regression.
     #[arg(long)]
     pub blocking: bool,
+    /// Use your Claude login without asking, when no API key is set: `short`
+    /// uses its short-lived token; `long` creates a token with `claude setup-token`.
+    #[arg(long, value_enum, value_name = "RUN")]
+    pub claude_login: Option<crate::credentials::LoginUse>,
     /// Override a measure margin, as name=value in percent. Repeat for several.
     #[arg(long = "margin")]
     pub margins: Vec<MarginOverride>,

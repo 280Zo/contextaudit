@@ -193,6 +193,40 @@ fn current_writer_roundtrip_has_one_schema_and_separate_timing_usage() {
 }
 
 #[test]
+fn a_record_without_network_evidence_serializes_exactly_as_before() {
+    let dir = current();
+    let ReadRun::Current(run) = read_run(dir.path()).unwrap() else {
+        panic!("current read as legacy")
+    };
+    assert_eq!(run.trials[0].network, None);
+    let serialized = serde_json::to_string(&run.trials[0]).unwrap();
+    assert!(!serialized.contains("network"), "{serialized}");
+}
+
+#[test]
+fn network_evidence_roundtrips_and_unknown_evidence_fields_are_rejected() {
+    let dir = current();
+    let path = dir.path().join("trials.jsonl");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let mut row: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
+    row["network"] = serde_json::json!({
+        "allowed": {"api.example.test": 3},
+        "refused": {"other.test": 1},
+    });
+    std::fs::write(&path, format!("{row}\n")).unwrap();
+    let ReadRun::Current(run) = read_run(dir.path()).unwrap() else {
+        panic!("current read as legacy")
+    };
+    let evidence = run.trials[0].network.as_ref().expect("evidence kept");
+    assert_eq!(evidence.allowed["api.example.test"], 3);
+    assert_eq!(evidence.refused["other.test"], 1);
+
+    row["network"]["extra"] = 1.into();
+    std::fs::write(&path, format!("{row}\n")).unwrap();
+    assert!(read_run(dir.path()).is_err());
+}
+
+#[test]
 fn duplicate_trial_rows_are_rejected_instead_of_overwriting_pair_evidence() {
     let dir = current();
     let path = dir.path().join("trials.jsonl");
