@@ -1,0 +1,8 @@
+{
+  "name": "context-yield-opencode-image",
+  "private": true,
+  "version": "0.0.0",
+  "dependencies": {
+    "@opencode/cli-linux-x64-musl": "2.1.3"
+  }
+}

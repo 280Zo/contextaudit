@@ -41,6 +41,11 @@ pub enum FakeCall {
         image: ImageRef,
         hosts: Vec<String>,
     },
+    AcquireLocalModel {
+        sandbox: usize,
+        image: ImageRef,
+        model: String,
+    },
     NetworkEvidence {
         sandbox: usize,
     },
@@ -84,6 +89,7 @@ pub struct FakeBackend {
     state: Arc<Mutex<State>>,
     isolates: bool,
     network: bool,
+    local_model: bool,
     images_missing: bool,
 }
 
@@ -100,6 +106,7 @@ impl FakeBackend {
             state: Arc::default(),
             isolates: true,
             network: false,
+            local_model: false,
             images_missing: false,
         }
     }
@@ -112,6 +119,11 @@ impl FakeBackend {
     /// Makes `supports_network()` true so networked acquires are scripted.
     pub fn with_network(mut self, network: bool) -> Self {
         self.network = network;
+        self
+    }
+
+    pub fn with_local_model(mut self, enabled: bool) -> Self {
+        self.local_model = enabled;
         self
     }
 
@@ -264,6 +276,32 @@ impl Backend for FakeBackend {
 
     fn supports_network(&self) -> bool {
         self.network
+    }
+
+    fn supports_local_model(&self) -> bool {
+        self.local_model
+    }
+
+    async fn acquire_local_model(
+        &self,
+        image: &ImageRef,
+        model: &crate::local_model::LocalModel,
+    ) -> Result<Box<dyn Sandbox>, BackendError> {
+        if !self.local_model {
+            return Err(BackendError::NetworkUnsupported);
+        }
+        let mut state = self.lock();
+        let id = state.sandboxes;
+        state.sandboxes += 1;
+        state.calls.push(FakeCall::AcquireLocalModel {
+            sandbox: id,
+            image: image.clone(),
+            model: model.model.clone(),
+        });
+        Ok(Box::new(FakeSandbox {
+            id,
+            state: Arc::clone(&self.state),
+        }))
     }
 
     async fn acquire_networked(

@@ -476,7 +476,7 @@ impl RelayDaemon for RelayDocker {
             ));
         }
         let (_, stderr) = self.logs(id).await?;
-        Ok(stderr.contains("CTXY-RELAY-READY"))
+        Ok(stderr.contains("CTXY-RELAY-READY") || stderr.contains("CTXY-GATE-READY"))
     }
 
     async fn stop_relay(&self, id: &str) -> Result<String, BackendError> {

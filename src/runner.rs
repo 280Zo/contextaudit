@@ -59,6 +59,8 @@ pub struct RunOptions {
     /// The credential the command line already found and got approved, if the
     /// chosen assistants need one.
     pub credential: Option<crate::credentials::Credential>,
+    /// Loopback endpoint override for fake-server tests; not a CLI option.
+    pub ollama_addr: std::net::SocketAddr,
 }
 
 impl Default for RunOptions {
@@ -66,6 +68,7 @@ impl Default for RunOptions {
         Self {
             resamples: RESAMPLES,
             credential: None,
+            ollama_addr: std::net::SocketAddr::from(([127, 0, 0, 1], 11434)),
         }
     }
 }
@@ -205,6 +208,7 @@ async fn run_inner(
     let backend = make_backend(&run_id);
     check_isolation(&assistants, backend.isolates())?;
     check_network(&assistants, backend.as_ref())?;
+    check_local_models(&assistants, backend.as_ref(), options.ollama_addr).await?;
     if let Err(err) = prepare(backend.as_ref(), &mut assistants).await {
         // Preparing may have started pooled sandboxes.
         let _ = backend.shutdown().await;
@@ -402,6 +406,56 @@ fn check_network(assistants: &[Box<dyn Assistant>], backend: &dyn Backend) -> Re
     }
 }
 
+async fn check_local_models(
+    assistants: &[Box<dyn Assistant>],
+    backend: &dyn Backend,
+    addr: std::net::SocketAddr,
+) -> Result<(), RunError> {
+    let models: Vec<_> = assistants.iter().filter_map(|a| a.local_model()).collect();
+    if models.is_empty() {
+        return Ok(());
+    }
+    if !backend.supports_local_model() {
+        return Err(RunError::Usage(
+            "a local-model assistant needs the isolated model gate; use --backend docker".into(),
+        ));
+    }
+    let names = tokio::task::spawn_blocking(move || {
+        crate::local_model::installed_models(addr, std::time::Duration::from_secs(5))
+    }).await.map_err(|_| RunError::Usage("the Ollama preflight check could not finish".into()))?
+        .map_err(|error| RunError::Usage(format!(
+            "Ollama is not answering on {addr}, or returned an invalid model list ({error}); check that it is running. Nothing is downloaded"
+        )))?;
+    for model in models {
+        let tagged = |name: &str| {
+            if name
+                .rsplit('/')
+                .next()
+                .is_some_and(|part| part.contains(':'))
+            {
+                name.to_owned()
+            } else {
+                format!("{name}:latest")
+            }
+        };
+        if !names
+            .iter()
+            .any(|name| tagged(name) == tagged(&model.model))
+        {
+            return Err(RunError::Usage(format!(
+                "Ollama model {:?} is not installed; installed models: {}. Nothing is downloaded",
+                model.model,
+                if names.is_empty() {
+                    "(none)".into()
+                } else {
+                    names.join(", ")
+                }
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Finds each locally built assistant image and tells the assistant exactly
 /// which image to use. Never downloads anything.
 async fn resolve_assistant_images(
@@ -433,7 +487,10 @@ async fn relay_image_refusal(
     assistants: &[Box<dyn Assistant>],
     backend: &dyn Backend,
 ) -> Option<String> {
-    if assistants.iter().all(|a| a.network_policy().is_none()) {
+    if assistants
+        .iter()
+        .all(|a| a.network_policy().is_none() && a.local_model().is_none())
+    {
         return None;
     }
     let image = crate::network::RELAY_IMAGE;
@@ -459,7 +516,7 @@ async fn prepare(
     for assistant in assistants.iter() {
         // Networked sandboxes are created fresh for each trial, never pooled,
         // and their local image was just found, so there is nothing to prepare.
-        if assistant.network_policy().is_some() {
+        if assistant.network_policy().is_some() || assistant.local_model().is_some() {
             continue;
         }
         let image = assistant.image();
@@ -923,13 +980,28 @@ mod tests {
     struct Netty {
         mock: MockAssistant,
         image: ImageRef,
+        local: bool,
     }
 
     impl Netty {
         fn boxed() -> Box<dyn Assistant> {
             let mock = MockAssistant::new(None).unwrap();
             let image = mock.image();
-            Box::new(Self { mock, image })
+            Box::new(Self {
+                mock,
+                image,
+                local: false,
+            })
+        }
+
+        fn local_boxed() -> Box<dyn Assistant> {
+            let mock = MockAssistant::new(None).unwrap();
+            let image = mock.image();
+            Box::new(Self {
+                mock,
+                image,
+                local: true,
+            })
         }
     }
 
@@ -959,7 +1031,12 @@ mod tests {
             self.mock.parse_output(e)
         }
         fn network_policy(&self) -> Option<crate::network::NetworkPolicy> {
-            Some(crate::network::NetworkPolicy::new(&["api.example.test"]).unwrap())
+            (!self.local)
+                .then(|| crate::network::NetworkPolicy::new(&["api.example.test"]).unwrap())
+        }
+        fn local_model(&self) -> Option<crate::local_model::LocalModel> {
+            self.local
+                .then(|| crate::local_model::LocalModel::new("llama3.1:8b").unwrap())
         }
         fn local_image_tag(&self) -> Option<String> {
             Some("ctxy/netty:1".to_owned())
@@ -971,6 +1048,69 @@ mod tests {
 
     fn plain() -> Box<dyn Assistant> {
         Box::new(MockAssistant::new(None).unwrap())
+    }
+
+    #[tokio::test]
+    async fn local_model_backend_refusal_never_contacts_ollama_or_acquires() {
+        let fake = FakeBackend::new();
+        let assistants = vec![Netty::local_boxed()];
+        let error = check_local_models(&assistants, &fake, "127.0.0.1:1".parse().unwrap())
+            .await
+            .unwrap_err();
+        assert!(matches!(error, RunError::Usage(_)));
+        assert!(error.to_string().contains("--backend docker"), "{error}");
+        assert!(fake.calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn unreachable_ollama_is_refused_before_acquiring() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        let fake = FakeBackend::new().with_local_model(true);
+        let error = check_local_models(&[Netty::local_boxed()], &fake, addr)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, RunError::Usage(_)));
+        assert!(
+            error.to_string().contains("Ollama is not answering"),
+            "{error}"
+        );
+        assert!(fake.calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn missing_model_lists_installed_models_before_acquiring() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 1024];
+            let size = stream.read(&mut request).unwrap();
+            assert!(request[..size].starts_with(b"GET /api/tags HTTP/1.1\r\n"));
+            let body = r#"{"models":[{"name":"qwen-security:latest"}]}"#;
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+        let fake = FakeBackend::new().with_local_model(true);
+        let error = check_local_models(&[Netty::local_boxed()], &fake, addr)
+            .await
+            .unwrap_err();
+        server.join().unwrap();
+        let text = error.to_string();
+        for part in [
+            "llama3.1:8b",
+            "qwen-security:latest",
+            "Nothing is downloaded",
+        ] {
+            assert!(text.contains(part), "{text}");
+        }
+        assert!(fake.calls().is_empty());
     }
 
     fn folder(names: &[&str]) -> VariantFiles {

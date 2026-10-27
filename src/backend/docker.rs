@@ -1,6 +1,7 @@
 //! Runs each trial in a fresh, network-less Docker container.
 
 mod evaluation;
+mod local_model;
 mod network;
 
 use std::collections::{BTreeSet, HashMap};
@@ -63,6 +64,7 @@ struct Shared {
     evaluation_used: AtomicBool,
     evaluation_cleanup_failed: AtomicBool,
     network_used: AtomicBool,
+    local_model_dirs: Mutex<Vec<Arc<tempfile::TempDir>>>,
     #[cfg(test)]
     evaluation_daemon: Mutex<Option<Arc<dyn evaluation::EvaluationDaemon>>>,
     #[cfg(test)]
@@ -80,6 +82,7 @@ pub struct DockerBackend {
     run_id: String,
     prewarm: usize,
     shared: Arc<Shared>,
+    ollama_port: u16,
 }
 
 impl DockerBackend {
@@ -91,7 +94,15 @@ impl DockerBackend {
             run_id: run_id.to_owned(),
             prewarm: prewarm.min(MAX_PREWARM),
             shared: Arc::default(),
+            ollama_port: 11434,
         }
+    }
+
+    /// Fake-server port for integration tests. Production always uses 11434.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn with_ollama_test_port(mut self, port: u16) -> Self {
+        self.ollama_port = port;
+        self
     }
 
     fn client(&self) -> Result<&Docker, BackendError> {
@@ -258,6 +269,18 @@ impl Backend for DockerBackend {
         true
     }
 
+    fn supports_local_model(&self) -> bool {
+        true
+    }
+
+    async fn acquire_local_model(
+        &self,
+        image: &ImageRef,
+        model: &crate::local_model::LocalModel,
+    ) -> Result<Box<dyn Sandbox>, BackendError> {
+        local_model::acquire_local_model(self, image, model).await
+    }
+
     async fn acquire_networked(
         &self,
         image: &ImageRef,
@@ -335,9 +358,11 @@ impl Backend for DockerBackend {
         } else {
             Ok(())
         };
+        let socket_dirs = local_model::sweep(self);
         containers?;
         networks?;
         relay_networks?;
+        socket_dirs?;
         if self.shared.evaluation_cleanup_failed.load(Ordering::SeqCst) {
             return Err(BackendError::Evaluation(
                 "cleanup failed during an evaluation",

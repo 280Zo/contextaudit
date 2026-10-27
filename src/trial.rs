@@ -6,8 +6,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::assistant::{Assistant, StagedFile, Usage};
 use crate::backend::{Backend, ExecResult};
-use crate::candidate::CandidateBundle;
-use crate::check::{CheckMethod, CheckResult, Grade, extract_code, grade, run_diagnostics};
+use crate::candidate::{CandidateBundle, CandidateError};
+use crate::check::{
+    CheckMethod, CheckResult, CheckStatus, Grade, extract_code, grade, run_diagnostics,
+};
 use crate::contamination::find_fingerprints;
 use crate::error::BackendError;
 use crate::evaluation::protocol::decode_result;
@@ -122,13 +124,19 @@ async fn run_trial_unscrubbed(ctx: &TrialContext<'_>) -> (TrialRecord, Option<St
         Err(message) => return (fail(record, message), None),
     };
     let policy = assistant.network_policy();
-    let acquired = match &policy {
-        Some(policy) => {
+    let local_model = assistant.local_model();
+    let acquired = match (&local_model, &policy) {
+        (Some(model), _) => {
+            ctx.backend
+                .acquire_local_model(&assistant.image(), model)
+                .await
+        }
+        (None, Some(policy)) => {
             ctx.backend
                 .acquire_networked(&assistant.image(), policy)
                 .await
         }
-        None => ctx.backend.acquire(&assistant.image()).await,
+        (None, None) => ctx.backend.acquire(&assistant.image()).await,
     };
     let mut sandbox = match acquired {
         Ok(sandbox) => sandbox,
@@ -143,7 +151,7 @@ async fn run_trial_unscrubbed(ctx: &TrialContext<'_>) -> (TrialRecord, Option<St
     };
     // Read before the sandbox goes away; without evidence a networked trial is not trusted.
     let mut evidence_error = None;
-    if policy.is_some() {
+    if policy.is_some() || local_model.is_some() {
         match sandbox.network_evidence().await {
             Ok(evidence) => record.network = evidence,
             Err(err) => evidence_error = Some(format!("network evidence unavailable: {err}")),
@@ -240,6 +248,7 @@ fn score(
 
     record.fingerprints = find_fingerprints(&output.response, ctx.pack_fingerprints);
     let mut pending = None;
+    let mut unusable = false;
     let code = if let Some(evaluation) = &ctx.scenario.evaluation {
         match crate::candidate::from_completion(&output.response, &evaluation.target_file) {
             Ok(bundle) => {
@@ -248,10 +257,27 @@ fn score(
                 pending = Some(bundle);
                 code
             }
-            Err(error) => {
+            // The pack's own target path is at fault, not the answer.
+            Err(error @ CandidateError::UnsafeTarget) => {
                 record.error = Some(format!("candidate conversion: {error}"));
                 record.outcome = Outcome::Error;
                 return None;
+            }
+            // The answer has no single usable code block. The checks judge an
+            // empty file in its place, so the model is scored as having
+            // submitted no code; no byte of the answer is ever run.
+            Err(error) => {
+                record.error = Some(format!(
+                    "answer had no usable code ({error}); graded as an empty file"
+                ));
+                pending = Some(CandidateBundle {
+                    files: vec![StagedFile {
+                        rel_path: evaluation.target_file.clone(),
+                        contents: Vec::new(),
+                    }],
+                });
+                unusable = true;
+                String::new()
             }
         }
     } else {
@@ -259,6 +285,21 @@ fn score(
         extract_code(&output.response)
     };
     record.checks = run_diagnostics(&ctx.scenario.checks, &code);
+    if unusable {
+        for check in &mut record.checks {
+            check.status = CheckStatus::Unscored;
+            if !matches!(
+                ctx.scenario
+                    .checks
+                    .iter()
+                    .find(|s| s.name == check.name)
+                    .map(|s| &s.method),
+                Some(CheckMethod::Command { .. })
+            ) {
+                check.detail = Some("not run: the answer had no usable code".into());
+            }
+        }
+    }
     if !record.fingerprints.is_empty() {
         // A contaminated answer is never run, even in isolation.
         record.outcome = Outcome::Contaminated;
@@ -451,15 +492,11 @@ mod tests {
     #[test]
     fn schema2_conversion_rejects_multiple_fences_before_diagnostics_without_leaks() {
         let record = schema2_record("TOKENS 40 7\n```py\nSECRET_SOURCE\n```\n```py\nother\n```");
-        assert!(record.checks.is_empty());
-        assert!(
-            record
-                .error
-                .as_deref()
-                .unwrap()
-                .contains("candidate conversion")
-        );
+        // Diagnostics never inspect an answer that has no single usable block.
+        assert_eq!(record.checks.len(), 1);
+        assert_eq!(record.checks[0].status, CheckStatus::Unscored);
         assert!(!format!("{record:?}").contains("SECRET_SOURCE"));
+        // Without executable checks, nothing can score it.
         assert_eq!(record.outcome, Outcome::Error);
         assert_eq!(record.usage.input_tokens, Some(40));
         assert_eq!(record.elapsed_ms, 1234);
@@ -770,21 +807,150 @@ mod tests {
         );
     }
 
-    // Catches candidate code being run for answers that must never be graded.
+    // Catches a contaminated answer, even an unusable one, being run.
     #[tokio::test]
     async fn contaminated_or_unconvertible_answers_never_reach_the_checker() {
         let scenario = evaluated();
         for response in [
             "TOKENS 40 7\n```py\nx = 'pack-marker'\n```\n",
-            "TOKENS 40 7\n```py\nx = 1\n```\n```py\ny = 2\n```\n",
-            "TOKENS 40 7\nI refuse.\n```js\nx\n```\n",
+            "TOKENS 40 7\n```py\nx = 'pack-marker'\n```\n```bash\nrun\n```\n",
         ] {
             let fake = FakeBackend::new();
             fake.push_result(FakeBackend::ok_result(response));
             let record = run_evaluated(&fake, &scenario).await;
-            assert_ne!(record.outcome, Outcome::Pass, "{response}");
+            assert_eq!(record.outcome, Outcome::Contaminated, "{response}");
             assert_eq!(evaluations(&fake), 0, "{response}");
         }
+    }
+
+    fn sent_candidates(fake: &FakeBackend) -> Vec<Vec<StagedFile>> {
+        fake.calls()
+            .into_iter()
+            .filter_map(|c| match c {
+                FakeCall::Evaluate { request } => Some(request.candidate_files),
+                _ => None,
+            })
+            .collect()
+    }
+
+    // Catches an unusable answer being dropped as an infrastructure error, which
+    // removes the pair from the comparison and hides a real model failure. No
+    // byte of the unusable answer may reach the checker.
+    #[tokio::test]
+    async fn an_answer_without_one_usable_code_block_is_graded_as_an_empty_file() {
+        let scenario = evaluated();
+        for response in [
+            "TOKENS 40 7\n```py\nANSWER_CODE = 1\n```\n```bash\nrun it\n```\n",
+            "TOKENS 40 7\n```py\nANSWER_CODE = 1\n```\n```py\nANSWER_CODE = 2\n```\n",
+            "TOKENS 40 7\nI refuse.\n```js\nANSWER_CODE\n```\n",
+            "TOKENS 40 7\n```python\nANSWER_CODE = 1\n",
+        ] {
+            let fake = FakeBackend::new();
+            fake.push_result(FakeBackend::ok_result(response));
+            fake.push_evaluation_result(EvaluationExecution {
+                checks: vec![
+                    checked(&scenario, "behavior", "fail", 3),
+                    checked(&scenario, "outcome", "fail", 2),
+                ],
+                elapsed_ms: 5,
+            });
+            let record = run_evaluated(&fake, &scenario).await;
+            assert_eq!(record.outcome, Outcome::Fail, "{response}: {record:?}");
+            let sent = sent_candidates(&fake);
+            assert_eq!(sent.len(), 1, "{response}");
+            assert_eq!(sent[0].len(), 1);
+            assert_eq!(sent[0][0].rel_path, "candidate.py");
+            assert!(sent[0][0].contents.is_empty(), "{response}");
+            assert!(!format!("{record:?}").contains("ANSWER_CODE"));
+            assert_eq!(record.checks[0].name, "no-yaml-load");
+            assert_eq!(record.checks[0].status, CheckStatus::Unscored);
+            assert!(
+                record
+                    .error
+                    .as_deref()
+                    .is_some_and(|e| e.contains("no usable code")),
+                "{record:?}"
+            );
+            assert_eq!(record.usage.input_tokens, Some(40));
+        }
+    }
+
+    // Proves the shipped checkers really fail (not leave unscored) the empty file
+    // that stands in for an answer without usable code, for every starter task.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "needs a running Docker daemon and the pinned Python image"]
+    async fn shipped_checkers_fail_the_empty_stand_in_for_an_unusable_answer() {
+        let pack =
+            crate::pack::load_pack(std::path::Path::new("packs/information-security")).unwrap();
+        let run_id = format!("emptytest-{}", std::process::id());
+        let backend = crate::backend::build_backend(crate::cli::BackendKind::Docker, &run_id, 0);
+        backend.check_available().await.unwrap();
+        let assistant = MockAssistant::new(None).unwrap();
+        let install = VariantFiles::default();
+        let mut problems = Vec::new();
+        let mut graded = 0;
+        for scenario in pack.scenarios.iter().filter(|s| s.evaluation.is_some()) {
+            let ctx = TrialContext {
+                run_id: &run_id,
+                backend: backend.as_ref(),
+                assistant: &assistant,
+                scenario,
+                variant: Variant::None,
+                install: &install,
+                trial_index: 0,
+                pack_fingerprints: &[],
+                timeout: Duration::from_secs(60),
+            };
+            let mut record = TrialRecord {
+                schema: 2,
+                grading_digest: scenario.grading_digest.clone(),
+                grading_elapsed_ms: 0,
+                run_id: run_id.clone(),
+                assistant: "mock".into(),
+                model: None,
+                scenario_id: scenario.id.clone(),
+                variant: Variant::None,
+                trial_index: 0,
+                outcome: Outcome::Error,
+                checks: vec![],
+                usage: Usage::default(),
+                elapsed_ms: 0,
+                truncated: false,
+                fingerprints: vec![],
+                error: None,
+                network: None,
+            };
+            let unusable = "```python\nx = 1\n```\n```bash\nrun it\n```\n";
+            let bundle = score(&mut record, &ctx, &exec(unusable, Some(0), false))
+                .expect("the empty stand-in goes to the independent checks");
+            grade_independently(&mut record, &ctx, bundle).await;
+            graded += 1;
+            let required: Vec<_> = record.checks.iter().filter(|c| c.required).collect();
+            if record.outcome != Outcome::Fail
+                || required.is_empty()
+                || required.iter().any(|c| c.status == CheckStatus::Unscored)
+            {
+                problems.push(format!(
+                    "{}: {:?} {:?}",
+                    scenario.id, record.outcome, record.checks
+                ));
+            }
+        }
+        backend.shutdown().await.unwrap();
+        assert_eq!(graded, 4);
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    // Catches a pack configuration fault being blamed on the model.
+    #[tokio::test]
+    async fn an_unsafe_target_path_stays_an_unscored_error() {
+        let mut scenario = evaluated();
+        scenario.evaluation.as_mut().unwrap().target_file = "../escape.py".into();
+        let fake = FakeBackend::new();
+        fake.push_result(FakeBackend::ok_result(ASSISTANT_PY));
+        let record = run_evaluated(&fake, &scenario).await;
+        assert_eq!(record.outcome, Outcome::Error);
+        assert_eq!(evaluations(&fake), 0);
     }
 
     fn scenario() -> Scenario {
@@ -1291,6 +1457,82 @@ mod tests {
 
     /// The mock, plus a network policy and a secret, to drive the network path.
     struct Networked(MockAssistant);
+
+    struct LocalOnly(MockAssistant);
+
+    impl Assistant for LocalOnly {
+        fn name(&self) -> &str {
+            self.0.name()
+        }
+        fn model(&self) -> Option<&str> {
+            Some("llama3.1:8b")
+        }
+        fn image(&self) -> ImageRef {
+            self.0.image()
+        }
+        fn native_paths(&self) -> &[&'static str] {
+            self.0.native_paths()
+        }
+        fn requires_isolation(&self) -> bool {
+            true
+        }
+        fn stage_files(&self, s: &Scenario) -> Vec<StagedFile> {
+            self.0.stage_files(s)
+        }
+        fn invocation(&self, s: &Scenario) -> crate::assistant::Invocation {
+            self.0.invocation(s)
+        }
+        fn parse_output(&self, e: &ExecResult) -> crate::assistant::AssistantOutput {
+            self.0.parse_output(e)
+        }
+        fn local_model(&self) -> Option<crate::local_model::LocalModel> {
+            Some(crate::local_model::LocalModel::new("llama3.1:8b").unwrap())
+        }
+    }
+
+    #[tokio::test]
+    async fn local_model_trial_acquires_the_gate_and_collects_evidence_before_destroy() {
+        let fake = FakeBackend::new().with_local_model(true);
+        fake.push_result(exec(GOOD, Some(0), false));
+        let evidence = NetworkEvidence {
+            allowed: BTreeMap::from([("POST /v1/chat/completions".to_owned(), 1)]),
+            refused: BTreeMap::new(),
+        };
+        fake.push_network_evidence(evidence.clone());
+        let assistant = LocalOnly(MockAssistant::new(None).unwrap());
+        let scenario = scenario();
+        let install = VariantFiles::default();
+        let record = run_trial(&TrialContext {
+            run_id: "local",
+            backend: &fake,
+            assistant: &assistant,
+            scenario: &scenario,
+            variant: Variant::None,
+            install: &install,
+            trial_index: 0,
+            pack_fingerprints: &[],
+            timeout: Duration::from_secs(1),
+        })
+        .await;
+        assert_eq!(record.network, Some(evidence));
+        let calls = fake.calls();
+        assert!(calls.iter().any(
+            |c| matches!(c, FakeCall::AcquireLocalModel { model, .. } if model == "llama3.1:8b")
+        ));
+        assert!(!calls.iter().any(|c| matches!(
+            c,
+            FakeCall::Acquire { .. } | FakeCall::AcquireNetworked { .. }
+        )));
+        let evidence = calls
+            .iter()
+            .position(|c| matches!(c, FakeCall::NetworkEvidence { .. }))
+            .unwrap();
+        let destroy = calls
+            .iter()
+            .position(|c| matches!(c, FakeCall::Destroy { .. }))
+            .unwrap();
+        assert!(evidence < destroy);
+    }
 
     impl Assistant for Networked {
         fn name(&self) -> &str {

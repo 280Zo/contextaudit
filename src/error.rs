@@ -34,12 +34,18 @@ pub enum ParseError {
 /// Errors from building an assistant adapter.
 #[derive(Debug, thiserror::Error)]
 pub enum AssistantError {
-    #[error("unknown assistant {0:?}: expected one of mock, claude-code")]
+    #[error("unknown assistant {0:?}: expected one of mock, claude-code, opencode")]
     Unknown(String),
     #[error(
         "the claude-code assistant can only be built with a credential, which the run finds first"
     )]
     NeedsCredential,
+    #[error(
+        "opencode needs an installed Ollama model: use --assistant opencode=<model>; list names with ollama list"
+    )]
+    NeedsModel,
+    #[error(transparent)]
+    LocalModel(#[from] crate::local_model::LocalModelError),
     #[error("invalid mock mode {0:?}: expected one of aware, vulnerable, safe, empty")]
     MockMode(String),
     #[error(

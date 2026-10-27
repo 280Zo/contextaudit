@@ -1,5 +1,6 @@
 pub mod claude_code;
 pub mod mock;
+pub mod opencode;
 
 use serde::{Deserialize, Serialize};
 
@@ -159,6 +160,10 @@ pub trait Assistant: Send + Sync {
     fn network_policy(&self) -> Option<NetworkPolicy> {
         None
     }
+    /// The installed host Ollama model reached through a narrow socket gate.
+    fn local_model(&self) -> Option<crate::local_model::LocalModel> {
+        None
+    }
     /// Values that must never appear in logs, errors or results.
     fn secrets(&self) -> Vec<String> {
         Vec::new()
@@ -184,6 +189,9 @@ pub fn build_assistant_with(
 ) -> Result<Box<dyn Assistant>, AssistantError> {
     match spec.name.as_str() {
         mock::NAME => Ok(Box::new(mock::MockAssistant::new(spec.model.as_deref())?)),
+        opencode::NAME => Ok(Box::new(opencode::OpenCodeAssistant::new(
+            spec.model.as_deref(),
+        )?)),
         claude_code::NAME => {
             let credential = credential.ok_or(AssistantError::NeedsCredential)?;
             Ok(Box::new(claude_code::ClaudeCodeAssistant::new(

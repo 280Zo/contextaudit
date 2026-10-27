@@ -55,6 +55,16 @@ pub trait Backend: Send + Sync {
     fn supports_network(&self) -> bool {
         false
     }
+    fn supports_local_model(&self) -> bool {
+        false
+    }
+    async fn acquire_local_model(
+        &self,
+        _image: &ImageRef,
+        _model: &crate::local_model::LocalModel,
+    ) -> Result<Box<dyn Sandbox>, BackendError> {
+        Err(BackendError::NetworkUnsupported)
+    }
     /// Like [`Backend::acquire`], but the sandbox may reach only the hosts in
     /// `policy`, through an allow-list relay that belongs to this sandbox.
     async fn acquire_networked(
