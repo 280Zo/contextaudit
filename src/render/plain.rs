@@ -161,7 +161,7 @@ fn trial_line(done: usize, total: usize, r: &TrialRecord) -> String {
         r.scenario_id,
         r.trial_index,
         r.elapsed_ms as f64 / 1000.0,
-        tokens(r.usage.input_tokens),
+        tokens(r.usage.total_input_tokens()),
         tokens(r.usage.output_tokens),
     );
     // The error names ids, codes and a stderr excerpt, never prompt or
@@ -255,6 +255,19 @@ mod tests {
         assert_eq!(
             trial_line(3, 30, &record()),
             "[3/30] mock/aware candidate cwe-089-order-search t1 PASS 1.23s in=120 out=-"
+        );
+    }
+
+    #[test]
+    fn trial_line_input_includes_cached_input() {
+        let mut r = record();
+        r.usage.input_tokens = Some(2);
+        r.usage.cache_read_tokens = Some(1161);
+        r.usage.cache_write_tokens = Some(631);
+        assert!(
+            trial_line(3, 30, &r).contains(" in=1794 "),
+            "{}",
+            trial_line(3, 30, &r)
         );
     }
 

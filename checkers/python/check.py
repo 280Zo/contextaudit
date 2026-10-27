@@ -5,9 +5,12 @@ protocol-1 JSON line. Candidate code never runs here: tests reach it through
 call(), which talks to the candidate service in the other container.
 
 Outcome rules: tests that all pass give "pass"; assertion failures alone give
-"fail"; any error, skip, expected failure, zero tests, import problem or
-unreachable candidate gives "unscored". Responses carry fixed reason codes and
-trusted test names, never exception text or candidate output.
+"fail"; errors raised by the answer's own code (CandidateError: it would not
+import, lacked the function, raised or hung), alone or with assertion failures,
+give "fail" with reason "candidate-error"; any other error, skip, expected
+failure, zero tests, import problem or unreachable candidate gives "unscored".
+Responses carry fixed reason codes and trusted test names, never exception text
+or candidate output.
 """
 import contextlib
 import http.client
@@ -151,6 +154,24 @@ def _load(module, checker_dir):
     return loaded
 
 
+class _Result(unittest.TestResult):
+    """Keeps errors raised by the answer apart from every other error."""
+
+    def __init__(self):
+        super().__init__()
+        self.candidate_errors = []
+
+    def addError(self, test, err):
+        if isinstance(err[1], CandidateError):
+            self.candidate_errors.append(test)
+        else:
+            super().addError(test, err)
+
+
+def _names(tests):
+    return ', '.join(sorted({_test_name(test) for test in tests})[:10])
+
+
 def _test_name(test):
     name = ''.join(c for c in test.id().rsplit('.', 1)[-1] if c.isascii() and (c.isalnum() or c == '_'))
     return name[:64] or 'test'
@@ -171,7 +192,7 @@ def execute(request, checker_dir='/checker', wait=True):
             module = _load(request['config']['module'], checker_dir)
             if module is None:
                 return respond(request, 'unscored', 'import-failed')
-            result = unittest.TestResult()
+            result = _Result()
             unittest.TestLoader().loadTestsFromModule(module).run(result)
         tests = result.testsRun
         if tests == 0:
@@ -182,9 +203,13 @@ def execute(request, checker_dir='/checker', wait=True):
             return respond(request, 'unscored', 'tests-skipped', tests)
         if result.expectedFailures or result.unexpectedSuccesses or result.shouldStop:
             return respond(request, 'unscored', 'tests-unexpected', tests)
-        if result.failures:
-            names = sorted({_test_name(test) for test, _ in result.failures})[:10]
-            return respond(request, 'fail', 'completed', tests, 'failed: ' + ', '.join(names))
+        failed = [test for test, _ in result.failures]
+        if result.candidate_errors:
+            parts = (['failed: ' + _names(failed)] if failed else []) + \
+                ['errored: ' + _names(result.candidate_errors)]
+            return respond(request, 'fail', 'candidate-error', tests, '; '.join(parts))
+        if failed:
+            return respond(request, 'fail', 'completed', tests, 'failed: ' + _names(failed))
         return respond(request, 'pass', 'completed', tests)
     except Exception:  # Defensive: nothing unexpected may become a result.
         return respond(request, 'unscored', 'adapter-error')

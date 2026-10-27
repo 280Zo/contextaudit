@@ -207,7 +207,11 @@ pub fn decode_result(spec: &CheckSpec, execution: &CheckExecution) -> CheckResul
     result.tests_run = Some(response.tests_run);
     result.status = response.status;
     result.detail = Some(if response.status == CheckStatus::Unscored {
-        "checker reported an unscored result".into()
+        // The code is a validated fixed identifier; the free-text detail is not shown.
+        format!(
+            "checker reported an unscored result ({})",
+            response.reason_code
+        )
     } else {
         bounded_reason(&response.reason_code, response.detail.as_deref())
     });

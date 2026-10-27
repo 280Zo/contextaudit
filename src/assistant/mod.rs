@@ -121,6 +121,18 @@ pub struct Usage {
     pub turns: Option<u32>,
 }
 
+impl Usage {
+    /// All input the model read: uncached plus cache reads and cache writes.
+    /// Unknown when the uncached count is unknown; a missing cache count is 0.
+    pub fn total_input_tokens(&self) -> Option<u64> {
+        self.input_tokens.map(|input| {
+            input
+                .saturating_add(self.cache_read_tokens.unwrap_or(0))
+                .saturating_add(self.cache_write_tokens.unwrap_or(0))
+        })
+    }
+}
+
 /// What an assistant produced for one trial.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AssistantOutput {

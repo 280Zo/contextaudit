@@ -164,6 +164,21 @@ fn zero_tests_never_establishes_a_functional_or_domain_result() {
     }
 }
 
+// Catches an unscored trial that cannot be diagnosed afterwards.
+#[test]
+fn an_unscored_result_keeps_its_reason_code_but_not_its_detail() {
+    let mut body: serde_json::Value = serde_json::from_slice(&response("pass")).unwrap();
+    body["status"] = "unscored".into();
+    body["reason_code"] = "tests-errored".into();
+    body["detail"] = "PRIVATE_SOURCE".into();
+    let result = decode_result(&spec(), &execution(serde_json::to_vec(&body).unwrap()));
+    assert_eq!(result.status, CheckStatus::Unscored);
+    assert_eq!(
+        result.detail.as_deref(),
+        Some("checker reported an unscored result (tests-errored)")
+    );
+}
+
 #[test]
 fn ast_diagnostics_and_explicit_unscored_results_can_report_zero_tests() {
     let mut check = spec();

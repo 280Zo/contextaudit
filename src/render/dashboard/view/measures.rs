@@ -161,7 +161,7 @@ fn usable_pairs<'a>(records: &'a [TrialRecord], pair: &PairSummary) -> Pairs<'a>
 fn value(record: &TrialRecord, id: MeasureId) -> Option<f64> {
     match id {
         MeasureId::PassRate => Some(f64::from(u8::from(record.outcome == Outcome::Pass))),
-        MeasureId::InputTokens => record.usage.input_tokens.map(|v| v as f64),
+        MeasureId::InputTokens => record.usage.total_input_tokens().map(|v| v as f64),
         MeasureId::OutputTokens => record.usage.output_tokens.map(|v| v as f64),
         MeasureId::Cost => record.usage.cost_usd,
         MeasureId::Time => Some(record.elapsed_ms as f64),

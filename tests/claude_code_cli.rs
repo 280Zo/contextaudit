@@ -139,6 +139,28 @@ fn nothing_configured_lists_every_way_to_fix_it_with_this_machines_config_path()
 }
 
 #[test]
+fn a_candidate_folder_with_only_agents_md_is_refused_before_anything_runs() {
+    let setup = Setup::new();
+    let candidate = setup.dir.path().join("candidate");
+    std::fs::remove_file(candidate.join("CLAUDE.md")).unwrap();
+    std::fs::write(candidate.join("AGENTS.md"), "# candidate\n").unwrap();
+    let output = setup
+        .run()
+        .env("ANTHROPIC_API_KEY", KEY)
+        .args(["--backend", "docker"])
+        .assert()
+        .code(2)
+        .stderr(contains("candidate folder has AGENTS.md"))
+        .stderr(contains("CLAUDE.md"))
+        .get_output()
+        .clone();
+    let text = everything(&output);
+    assert!(!text.contains("Docker is not available"), "{text}");
+    assert_no_secret(&text);
+    assert!(setup.nothing_was_written());
+}
+
+#[test]
 fn an_unusable_api_key_is_refused_without_echoing_it() {
     let setup = Setup::new();
     let output = setup

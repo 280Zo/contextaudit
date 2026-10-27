@@ -37,6 +37,7 @@ impl Fixture {
             backend: BackendKind::Local,
             blocking: false,
             claude_login: None,
+            scenarios: Vec::new(),
             margins: Vec::new(),
         };
         support::synthetic_pack(&args.pack, 5);

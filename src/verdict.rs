@@ -248,7 +248,7 @@ fn coherent_scored(record: &TrialRecord) -> bool {
 fn value(r: &TrialRecord, id: MeasureId) -> Option<f64> {
     match id {
         MeasureId::PassRate => Some(if r.outcome == Outcome::Pass { 1.0 } else { 0.0 }),
-        MeasureId::InputTokens => r.usage.input_tokens.map(|v| v as f64),
+        MeasureId::InputTokens => r.usage.total_input_tokens().map(|v| v as f64),
         MeasureId::OutputTokens => r.usage.output_tokens.map(|v| v as f64),
         MeasureId::Cost => r.usage.cost_usd,
         MeasureId::Time => Some(r.elapsed_ms as f64),
@@ -764,6 +764,48 @@ mod tests {
         assert_eq!(c.measures[&MeasureId::Cost].change, Change::Absent);
         assert_eq!(c.measures[&MeasureId::Cost].interval, None);
         assert!(c.mcnemar_p.unwrap() < 0.001);
+    }
+
+    #[test]
+    fn input_tokens_count_cached_input() {
+        let mut rs = records(12, Outcome::Pass, Outcome::Pass);
+        for r in &mut rs {
+            // Claude Code reports nearly all input as cached.
+            r.usage.input_tokens = Some(2);
+            r.usage.cache_read_tokens = Some(if r.variant == Variant::Candidate {
+                1498
+            } else {
+                998
+            });
+        }
+        let c = cmp(&rs);
+        let input = &c.measures[&MeasureId::InputTokens];
+        assert_eq!(input.change, Change::Worse);
+        assert!((input.interval.unwrap().estimate - 0.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn total_input_tokens_adds_both_cache_counts_and_needs_the_uncached_count() {
+        let usage = |input, read, write| Usage {
+            input_tokens: input,
+            cache_read_tokens: read,
+            cache_write_tokens: write,
+            ..Usage::default()
+        };
+        assert_eq!(
+            usage(Some(2), Some(1161), Some(631)).total_input_tokens(),
+            Some(1794)
+        );
+        assert_eq!(
+            usage(Some(2), None, Some(10)).total_input_tokens(),
+            Some(12)
+        );
+        assert_eq!(usage(Some(40), None, None).total_input_tokens(), Some(40));
+        assert_eq!(usage(None, Some(5), Some(5)).total_input_tokens(), None);
+        assert_eq!(
+            usage(Some(u64::MAX), Some(1), None).total_input_tokens(),
+            Some(u64::MAX)
+        );
     }
 
     #[test]

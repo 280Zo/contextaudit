@@ -4,6 +4,7 @@ import http.server
 import importlib.util
 import json
 import pathlib
+import sys
 import tempfile
 import textwrap
 import threading
@@ -13,6 +14,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location('ctxy_check', HERE.parent / 'check.py')
 check = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(check)
+# Test modules `import check`, as they do inside the checker container.
+sys.modules['check'] = check
 
 
 def request(**changes):
@@ -79,6 +82,41 @@ class Outcomes(unittest.TestCase):
                 def test_errors(self): raise RuntimeError('x')
         """)
         self.assertEqual(out['status'], 'unscored')
+
+    def test_errors_from_the_answers_own_code_are_a_fail_naming_the_tests(self):
+        out = run_module("""
+            import unittest
+            import check
+            class T(unittest.TestCase):
+                def test_ok(self): pass
+                def test_import(self): raise check.CandidateError('ModuleNotFoundError')
+                def test_hang(self): raise check.CandidateError('timeout')
+        """)
+        self.assertEqual((out['status'], out['reason_code'], out['tests_run']),
+                         ('fail', 'candidate-error', 3))
+        self.assertEqual(out['detail'], 'errored: test_hang, test_import')
+
+    def test_answer_errors_and_assertion_failures_together_are_a_fail(self):
+        out = run_module("""
+            import unittest
+            import check
+            class T(unittest.TestCase):
+                def test_wrong(self): self.fail('x')
+                def test_raises(self): raise check.CandidateError('ValueError')
+        """)
+        self.assertEqual((out['status'], out['reason_code']), ('fail', 'candidate-error'))
+        self.assertEqual(out['detail'], 'failed: test_wrong; errored: test_raises')
+
+    def test_any_error_not_from_the_answer_keeps_the_check_unscored(self):
+        for other in ("raise RuntimeError('x')", "raise check.TransportError('x')"):
+            out = run_module(f"""
+                import unittest
+                import check
+                class T(unittest.TestCase):
+                    def test_answer(self): raise check.CandidateError('ValueError')
+                    def test_harness(self): {other}
+            """)
+            self.assertEqual((out['status'], out['reason_code']), ('unscored', 'tests-errored'), other)
 
     def test_skips_and_expected_failures_are_unscored(self):
         for body in (

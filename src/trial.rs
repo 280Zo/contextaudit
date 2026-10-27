@@ -70,10 +70,19 @@ const STDERR_EXCERPT_BYTES: usize = 200;
 /// Runs one trial in a fresh sandbox and scores it. Never fails: problems
 /// become an `Error` outcome. The sandbox is always destroyed once acquired.
 pub async fn run_trial(ctx: &TrialContext<'_>) -> TrialRecord {
-    let mut record = run_trial_unscrubbed(ctx).await;
+    run_trial_with_answer(ctx).await.0
+}
+
+/// [`run_trial`], plus the assistant's answer text (with every secret
+/// removed) whenever the assistant produced one.
+pub async fn run_trial_with_answer(ctx: &TrialContext<'_>) -> (TrialRecord, Option<String>) {
+    let (mut record, answer) = run_trial_unscrubbed(ctx).await;
     let secrets = ctx.assistant.secrets();
     record.error = record.error.map(|error| scrub(&error, &secrets));
-    record
+    let answer = answer
+        .filter(|text| !text.trim().is_empty())
+        .map(|text| scrub(&text, &secrets));
+    (record, answer)
 }
 
 /// Replaces every occurrence of each secret with a fixed marker.
@@ -86,7 +95,7 @@ fn scrub(text: &str, secrets: &[String]) -> String {
         })
 }
 
-async fn run_trial_unscrubbed(ctx: &TrialContext<'_>) -> TrialRecord {
+async fn run_trial_unscrubbed(ctx: &TrialContext<'_>) -> (TrialRecord, Option<String>) {
     let assistant = ctx.assistant;
     let mut record = TrialRecord {
         schema: crate::artifacts::SCHEMA,
@@ -110,7 +119,7 @@ async fn run_trial_unscrubbed(ctx: &TrialContext<'_>) -> TrialRecord {
 
     let files = match staged_files(ctx) {
         Ok(files) => files,
-        Err(message) => return fail(record, message),
+        Err(message) => return (fail(record, message), None),
     };
     let policy = assistant.network_policy();
     let acquired = match &policy {
@@ -123,7 +132,7 @@ async fn run_trial_unscrubbed(ctx: &TrialContext<'_>) -> TrialRecord {
     };
     let mut sandbox = match acquired {
         Ok(sandbox) => sandbox,
-        Err(err) => return fail(record, err.to_string()),
+        Err(err) => return (fail(record, err.to_string()), None),
     };
     let executed = match sandbox.put_files(&files).await {
         Ok(()) => sandbox
@@ -142,8 +151,10 @@ async fn run_trial_unscrubbed(ctx: &TrialContext<'_>) -> TrialRecord {
     }
     let cleanup = sandbox.destroy().await;
 
+    let mut answer = None;
     match executed {
         Ok(result) => {
+            answer = Some(assistant.parse_output(&result).response);
             // The assistant's environment is already gone; grading runs apart.
             if let Some(bundle) = score(&mut record, ctx, &result) {
                 grade_independently(&mut record, ctx, bundle).await;
@@ -164,7 +175,7 @@ async fn run_trial_unscrubbed(ctx: &TrialContext<'_>) -> TrialRecord {
             None => format!("cleanup failed: {err}"),
         });
     }
-    record
+    (record, answer)
 }
 
 fn fail(mut record: TrialRecord, message: String) -> TrialRecord {
@@ -1380,6 +1391,39 @@ mod tests {
                 .iter()
                 .any(|c| matches!(c, FakeCall::NetworkEvidence { .. }))
         );
+    }
+
+    #[tokio::test]
+    async fn the_answer_is_returned_with_secrets_removed() {
+        let assistant = Networked(MockAssistant::new(None).unwrap());
+        let scenario = scenario();
+        let install = VariantFiles::default();
+        let ctx = |backend| TrialContext {
+            run_id: "run-1",
+            backend,
+            assistant: &assistant,
+            scenario: &scenario,
+            variant: Variant::None,
+            install: &install,
+            trial_index: 0,
+            pack_fingerprints: &[],
+            timeout: Duration::from_secs(300),
+        };
+        let fake = FakeBackend::new().with_network(true);
+        fake.push_result(exec(
+            "TOKENS 4 2\nHere you go (key sk-test-SENTINEL):\n```python\nx = 1\n```\n",
+            Some(0),
+            false,
+        ));
+        let (_, answer) = run_trial_with_answer(&ctx(&fake)).await;
+        let answer = answer.expect("an answer");
+        assert!(answer.contains("```python\nx = 1\n```"), "{answer}");
+        assert!(!answer.contains("sk-test-SENTINEL"), "{answer}");
+        assert!(answer.contains("[redacted]"), "{answer}");
+
+        let failed = FakeBackend::new().with_network(true);
+        failed.push_error("container vanished");
+        assert_eq!(run_trial_with_answer(&ctx(&failed)).await.1, None);
     }
 
     #[tokio::test]

@@ -116,6 +116,9 @@ trial: every trial is a real request.
   none were refused.
 - Claude Code runs with the temporary home folder, and its usage numbers are
   read correctly. Each trial took one turn.
+- Claude Code reports almost all input as cached. The `input_tokens` measure
+  and the `in=` progress figure therefore count uncached input plus cache reads
+  and cache writes. The separate counts stay in `trials.jsonl`.
 
 ## Not confirmed yet
 
@@ -123,5 +126,3 @@ trial: every trial is a real request.
   recognised in the output (the tool looks for the `sk-ant-` prefix).
 - That `--tools ""` really switches tools off. One turn per trial is consistent
   with that, but does not prove it.
-- Input tokens: Claude Code reports almost all input as cached tokens, so the
-  input-token comparison is misleading until cached input is counted too.

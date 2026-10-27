@@ -36,6 +36,7 @@ fn setup(baseline: &str, candidate: &str) -> (TempDir, RunArgs) {
         backend: BackendKind::Local,
         blocking: false,
         claude_login: None,
+        scenarios: Vec::new(),
         margins: Vec::new(),
     };
     (dir, args)
@@ -130,6 +131,66 @@ async fn a_context_file_that_makes_answers_safer_is_judged_better() {
             assert_ne!(check["status"], "unscored");
         }
     }
+}
+
+// Catches failures that cannot be diagnosed without paying for new answers.
+#[tokio::test]
+async fn every_answer_is_saved_in_the_run_folder() {
+    let (_dir, args) = setup(PLAIN, SECURE);
+    let (result, _) = run_with(&args, support::Judge::ByMarker).await;
+    let result = result.unwrap();
+    let answers = result.run_dir.join("answers/mock_aware");
+    let mut saved = Vec::new();
+    for scenario in fs::read_dir(&answers).unwrap() {
+        for file in fs::read_dir(scenario.unwrap().path()).unwrap() {
+            saved.push(file.unwrap().path());
+        }
+    }
+    assert_eq!(saved.len(), 30);
+    let good = fs::read_to_string(answers.join("s1/candidate-t0001.txt")).unwrap();
+    assert!(good.contains("GOOD"), "{good}");
+    let bad = fs::read_to_string(answers.join("s1/baseline-t0000.txt")).unwrap();
+    assert!(bad.contains("BAD"), "{bad}");
+    // The saved answers do not disturb reading the run back.
+    read_run(&result.run_dir).expect("artifacts must still validate");
+}
+
+// Catches a narrowed run quietly running (and paying for) every task anyway.
+#[tokio::test]
+async fn the_scenario_option_runs_only_the_named_tasks() {
+    let (_dir, mut args) = setup(PLAIN, SECURE);
+    args.scenarios = vec!["s2".into(), "s4".into()];
+    let (result, events) = run_with(&args, support::Judge::ByMarker).await;
+    let result = result.unwrap();
+    assert_eq!(result.summary.counts.total, 12);
+    let mut started: Vec<String> = events
+        .iter()
+        .filter_map(|e| match e {
+            RunEvent::TrialStarted { scenario_id, .. } => Some(scenario_id.clone()),
+            _ => None,
+        })
+        .collect();
+    started.dedup();
+    assert_eq!(started, ["s2", "s4"]);
+}
+
+// Catches a typo silently running nothing, or everything.
+#[tokio::test]
+async fn an_unknown_scenario_is_refused_before_anything_runs() {
+    let (_dir, mut args) = setup(PLAIN, SECURE);
+    args.scenarios = vec!["s2".into(), "nope".into()];
+    let (result, events) = run_with(&args, support::Judge::ByMarker).await;
+    let error = result.unwrap_err();
+    assert_eq!(error.exit_code(), ExitCode::Usage);
+    let message = error.to_string();
+    assert!(message.contains("\"nope\""), "{message}");
+    assert!(message.contains("s1, s2, s3, s4, s5"), "{message}");
+    assert!(!args.output.exists());
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, RunEvent::TrialStarted { .. }))
+    );
 }
 
 // Catches a worse context file escaping notice, and --blocking not catching it.

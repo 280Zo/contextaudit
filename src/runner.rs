@@ -20,7 +20,7 @@ use crate::events::RunEvent;
 use crate::measure::{MIN_PAIRS, MeasureDef, apply_overrides, defaults};
 use crate::pack::{Pack, ResolvedPack, Scenario, resolve_pack};
 use crate::stats::{RESAMPLES, SEED};
-use crate::trial::{TrialContext, TrialRecord, run_trial};
+use crate::trial::{TrialContext, TrialRecord, run_trial_with_answer};
 use crate::variant::{Variant, VariantFiles, load_folder};
 use crate::verdict::{Summary, Verdict, summarize};
 
@@ -183,13 +183,16 @@ async fn run_inner(
     });
     let baseline = load_variant("baseline", &args.baseline)?;
     let candidate = load_variant("candidate", &args.candidate)?;
+    check_selection(args, &pack, &coverage)?;
     let mut assistants = build_assistants(args, options)?;
+    check_variants(&assistants, &baseline, &candidate)?;
     let mut scheduled_pack = pack.clone();
     scheduled_pack.scenarios.retain(|s| {
-        coverage
-            .scenarios
-            .iter()
-            .any(|c| c.eligible && c.scenario_id == s.id)
+        selected(args, &s.id)
+            && coverage
+                .scenarios
+                .iter()
+                .any(|c| c.eligible && c.scenario_id == s.id)
     });
     check_pack(&assistants, &scheduled_pack)?;
 
@@ -327,6 +330,63 @@ fn check_isolation(assistants: &[Box<dyn Assistant>], isolates: bool) -> Result<
     }
 }
 
+/// Whether `--scenario` (if given) names this scenario.
+fn selected(args: &RunArgs, id: &str) -> bool {
+    args.scenarios.is_empty() || args.scenarios.iter().any(|wanted| wanted == id)
+}
+
+/// Every `--scenario` must name a qualified scenario of this pack.
+fn check_selection(
+    args: &RunArgs,
+    pack: &Pack,
+    coverage: &crate::qualification::CoverageReport,
+) -> Result<(), RunError> {
+    for wanted in &args.scenarios {
+        match coverage.scenarios.iter().find(|c| &c.scenario_id == wanted) {
+            Some(c) if c.eligible => {}
+            Some(c) => {
+                return Err(RunError::Usage(format!(
+                    "scenario {wanted:?} cannot run: it is not qualified ({})",
+                    c.reason
+                )));
+            }
+            None => {
+                let known: Vec<&str> = pack.scenarios.iter().map(|s| s.id.as_str()).collect();
+                return Err(RunError::Usage(format!(
+                    "pack has no scenario {wanted:?}; scenarios in this pack: {}",
+                    known.join(", ")
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Refuses a run in which an assistant would see none of a variant folder's
+/// files, so that variant would silently be the same as "no context file".
+fn check_variants(
+    assistants: &[Box<dyn Assistant>],
+    baseline: &VariantFiles,
+    candidate: &VariantFiles,
+) -> Result<(), RunError> {
+    for assistant in assistants {
+        let native = assistant.native_paths();
+        for (which, files) in [("baseline", baseline), ("candidate", candidate)] {
+            if !files.files.is_empty() && files.filtered(native).files.is_empty() {
+                let found: Vec<&str> = files.files.keys().map(String::as_str).collect();
+                return Err(RunError::Usage(format!(
+                    "the {which} folder has {} but assistant {} reads only {}. \
+                     Rename or add a file it reads",
+                    found.join(", "),
+                    pair_label(assistant.as_ref()),
+                    native.join(" or "),
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Refuses assistants that need limited network access on a backend without it.
 fn check_network(assistants: &[Box<dyn Assistant>], backend: &dyn Backend) -> Result<(), RunError> {
     match assistants
@@ -437,10 +497,12 @@ struct WorkItem<'a> {
 impl Plan<'_> {
     fn scheduled_scenarios(&self) -> impl Iterator<Item = &Scenario> {
         self.pack.scenarios.iter().filter(|s| {
-            self.coverage
-                .scenarios
-                .iter()
-                .any(|c| c.eligible && c.scenario_id == s.id)
+            selected(self.args, &s.id)
+                && self
+                    .coverage
+                    .scenarios
+                    .iter()
+                    .any(|c| c.eligible && c.scenario_id == s.id)
         })
     }
 
@@ -531,7 +593,7 @@ impl Plan<'_> {
                 pack_fingerprints: &self.pack.fingerprints,
                 timeout: TRIAL_TIMEOUT,
             };
-            let record = tokio::select! {
+            let record: (TrialRecord, Option<String>) = tokio::select! {
                 biased;
                 () = cancel.cancelled() => {
                     // Dropping the trial future abandons its sandbox; the
@@ -539,9 +601,13 @@ impl Plan<'_> {
                     complete = false;
                     break;
                 }
-                record = run_trial(&ctx) => record,
+                done = run_trial_with_answer(&ctx) => done,
             };
+            let (record, answer) = record;
             log.append(&record)?;
+            if let Some(answer) = answer {
+                crate::artifacts::write_answer(&run_dir, &record, &answer)?;
+            }
             let _ = events.send(RunEvent::TrialFinished {
                 index,
                 record: Box::new(record.clone()),
@@ -694,6 +760,7 @@ mod tests {
             backend: BackendKind::Local,
             blocking: false,
             claude_login: None,
+            scenarios: Vec::new(),
             margins: Vec::new(),
         };
         let options = RunOptions::default();
@@ -842,6 +909,7 @@ mod tests {
             backend: BackendKind::Local,
             blocking: false,
             claude_login: None,
+            scenarios: Vec::new(),
             margins: Vec::new(),
         };
         let err = build_assistants(&args, &RunOptions::default())
@@ -903,6 +971,63 @@ mod tests {
 
     fn plain() -> Box<dyn Assistant> {
         Box::new(MockAssistant::new(None).unwrap())
+    }
+
+    fn folder(names: &[&str]) -> VariantFiles {
+        VariantFiles {
+            files: names
+                .iter()
+                .map(|n| ((*n).to_owned(), b"x".to_vec()))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_folder_the_assistant_cannot_read_is_refused_and_named() {
+        // The mock reads AGENTS.md only.
+        let assistants = vec![plain()];
+        let error = check_variants(
+            &assistants,
+            &folder(&["AGENTS.md"]),
+            &folder(&["CLAUDE.md"]),
+        )
+        .unwrap_err();
+        assert!(matches!(error, RunError::Usage(_)), "{error:?}");
+        let text = error.to_string();
+        for part in ["candidate", "CLAUDE.md", "mock", "AGENTS.md"] {
+            assert!(text.contains(part), "{part} missing: {text}");
+        }
+        let error = check_variants(
+            &assistants,
+            &folder(&["notes.txt"]),
+            &folder(&["AGENTS.md"]),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("baseline"), "{error}");
+    }
+
+    #[test]
+    fn readable_or_empty_folders_are_accepted() {
+        let assistants = vec![plain()];
+        assert!(
+            check_variants(
+                &assistants,
+                &folder(&["AGENTS.md"]),
+                &folder(&["AGENTS.md"])
+            )
+            .is_ok()
+        );
+        // Extra files are fine as long as the assistant reads at least one.
+        assert!(
+            check_variants(
+                &assistants,
+                &folder(&["AGENTS.md", "notes.txt"]),
+                &folder(&["AGENTS.md"])
+            )
+            .is_ok()
+        );
+        // An empty folder deliberately means "no context file".
+        assert!(check_variants(&assistants, &folder(&[]), &folder(&["AGENTS.md"])).is_ok());
     }
 
     #[test]

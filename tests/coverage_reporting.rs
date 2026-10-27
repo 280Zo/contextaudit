@@ -64,6 +64,7 @@ async fn all_skipped_precedes_variants_assistant_and_backend_and_has_no_director
         backend: BackendKind::Docker,
         blocking: false,
         claude_login: None,
+        scenarios: Vec::new(),
         margins: vec![],
     };
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -118,6 +119,7 @@ async fn mixed_inventory_only_dispatches_qualified_and_keeps_pack_identity() {
         backend: BackendKind::Local,
         blocking: false,
         claude_login: None,
+        scenarios: Vec::new(),
         margins: vec![],
     };
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -293,6 +295,7 @@ async fn malformed_receipt_cannot_grant_mock_safe_success() {
         backend: BackendKind::Local,
         blocking: false,
         claude_login: None,
+        scenarios: Vec::new(),
         margins: vec![],
     };
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();

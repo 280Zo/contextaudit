@@ -131,6 +131,9 @@ pub struct RunArgs {
     /// Assistant to run, as name or name=model. Repeat for several.
     #[arg(long = "assistant", required = true)]
     pub assistants: Vec<AssistantSpec>,
+    /// Run only this scenario. Repeat for several (default: every qualified one).
+    #[arg(long = "scenario", value_name = "ID")]
+    pub scenarios: Vec<String>,
     /// Trials per scenario and variant.
     #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u32).range(1..=1000))]
     pub trials: u32,

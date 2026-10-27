@@ -132,6 +132,54 @@ pub fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), RunError> 
     std::fs::write(path, bytes).map_err(io_err("write", path))
 }
 
+/// Folder in a run that keeps each trial's answer text.
+pub const ANSWERS_DIR: &str = "answers";
+
+/// Where a trial's answer is kept, relative to the run folder:
+/// `answers/<assistant>[_<model>]/<scenario>/<variant>-t<NNNN>.txt`.
+pub fn answer_path(record: &TrialRecord) -> PathBuf {
+    // Assistant names and scenario ids are validated when loaded; a model may
+    // hold `/` or `:`, so anything but [A-Za-z0-9._-] becomes `_`.
+    let safe = |text: &str| -> String {
+        text.chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect()
+    };
+    let label = match &record.model {
+        Some(model) => format!("{}_{}", safe(&record.assistant), safe(model)),
+        None => safe(&record.assistant),
+    };
+    let variant = match record.variant {
+        crate::variant::Variant::None => "none",
+        crate::variant::Variant::Baseline => "baseline",
+        crate::variant::Variant::Candidate => "candidate",
+    };
+    Path::new(ANSWERS_DIR)
+        .join(label)
+        .join(safe(&record.scenario_id))
+        .join(format!("{variant}-t{:04}.txt", record.trial_index))
+}
+
+/// Saves a trial's answer. Never replaces an existing file.
+pub fn write_answer(run_dir: &Path, record: &TrialRecord, text: &str) -> Result<(), RunError> {
+    let path = run_dir.join(answer_path(record));
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(io_err("create", parent))?;
+    }
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .map_err(io_err("write", &path))
+}
+
 pub(crate) fn io_err(op: &'static str, path: &Path) -> impl FnOnce(std::io::Error) -> RunError {
     let path = path.display().to_string();
     move |source| RunError::Io { op, path, source }
@@ -179,6 +227,42 @@ mod tests {
             error: Some("cleanup failed: x".into()),
             network: None,
         }
+    }
+
+    #[test]
+    fn answer_paths_name_assistant_model_scenario_variant_and_trial() {
+        let mut r = record();
+        assert_eq!(
+            answer_path(&r),
+            Path::new("answers/mock/s1/candidate-t0001.txt")
+        );
+        r.model = Some("vendor/model:2.1-x".into());
+        r.variant = Variant::None;
+        r.trial_index = 12;
+        assert_eq!(
+            answer_path(&r),
+            Path::new("answers/mock_vendor_model_2.1-x/s1/none-t0012.txt")
+        );
+        // A model can never make the path leave its folder.
+        r.model = Some("../..".into());
+        let path = answer_path(&r);
+        assert_eq!(path, Path::new("answers/mock_.._../s1/none-t0012.txt"));
+        assert!(
+            path.components()
+                .all(|c| matches!(c, std::path::Component::Normal(_))),
+            "{path:?}"
+        );
+    }
+
+    #[test]
+    fn answers_are_written_once_and_never_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = record();
+        write_answer(dir.path(), &r, "first answer").unwrap();
+        let path = dir.path().join(answer_path(&r));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "first answer");
+        assert!(write_answer(dir.path(), &r, "second").is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "first answer");
     }
 
     #[test]
