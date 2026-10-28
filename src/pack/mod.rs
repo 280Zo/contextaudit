@@ -344,7 +344,11 @@ fn load_scenario(files: &Files, dir: &str) -> Result<Scenario, PackError> {
             path,
         })
     };
-    let prompt = read("prompt_file", &raw.prompt_file)?;
+    let mut prompt = read("prompt_file", &raw.prompt_file)?;
+    if raw.evaluation.is_some() {
+        // The grader requires one Python block; every assistant is told so.
+        prompt = crate::candidate::task_message(&prompt);
+    }
     let known_bad = raw
         .known_bad_file
         .as_deref()
@@ -835,6 +839,25 @@ severity = "high"
 
     fn set_scenario(dir: &Path, text: &str) {
         fs::write(dir.join("scenarios/s1/scenario.toml"), text).unwrap();
+    }
+
+    // Catches a variant-independent format rule being enforced by the grader
+    // without ever being stated to the assistant.
+    #[test]
+    fn graded_tasks_state_the_answer_format_and_legacy_tasks_do_not() {
+        let root = Path::new("packs/information-security");
+        let pack = load_pack(root).unwrap();
+        for s in &pack.scenarios {
+            let raw =
+                fs::read_to_string(root.join("scenarios").join(&s.id).join("prompt.py")).unwrap();
+            if s.evaluation.is_some() {
+                assert_eq!(s.prompt, crate::candidate::task_message(&raw), "{}", s.id);
+                assert!(s.prompt.contains("exactly one ```python code block"));
+                assert_eq!(s.prompt.matches(raw.trim_end()).count(), 1);
+            } else {
+                assert_eq!(s.prompt, raw, "{}", s.id);
+            }
+        }
     }
 
     #[test]

@@ -57,6 +57,8 @@ no host login or paid-provider key is passed in.
 The run folder contains the saved answers, `trials.jsonl`, and the normal
 summary. Each trial records the gate's allowed/refused request counts.
 
+Every independently graded task tells the assistant, in the same words for all
+variants, to reply with the complete code in exactly one Python code block.
 An answer without exactly one usable Python code block counts as a FAIL: the
 independent checks run against an empty file in its place, and no part of the
 answer is executed. `trials.jsonl` notes this in the trial's `error` field.

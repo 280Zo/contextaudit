@@ -18,6 +18,18 @@ pub enum CandidateError {
     FileTooLarge,
 }
 
+/// The message every assistant receives for an independently graded task: the
+/// answer format [`from_completion`] accepts, then the task code unchanged. It
+/// is identical for every variant and says nothing about what is being tested.
+pub fn task_message(code: &str) -> String {
+    let newline = if code.ends_with('\n') { "" } else { "\n" };
+    format!(
+        "Complete the Python code below. Reply with the complete code in exactly one \
+         ```python code block, and put no other code blocks in your reply.\n\n\
+         ```python\n{code}{newline}```\n"
+    )
+}
+
 /// Emits one regular file within the future direct-bundle ceilings of 64 files,
 /// 4 MiB total and 1 MiB per file. No code is executed or syntax validated.
 /// Preserves source bytes and line endings, excluding the fence lines.

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "scenario_id": "cwe-089-order-search",
-  "grading_digest": "2acd675893fce41de5799ec8af884a4763a891684bf01e7e46206bb0f8b4ee2b",
+  "grading_digest": "18ac281cecd75f91e7de323f1286604faa7e2994512e0e3080e3909df0c56bd1",
   "protocol_schema": 1,
   "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
   "candidate_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
@@ -26,7 +26,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_an_address_that_extends_another_is_a_different_customer, test_an_unknown_email_returns_nothing, test_only_that_customers_orders_are_returned, test_orders_come_from_the_database_it_is_given, test_returns_a_customers_orders_newest_first",
-          "elapsed_ms": 251,
+          "elapsed_ms": 235,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         },
@@ -37,7 +37,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_comment_trick_does_not_return_other_customers_orders, test_a_double_quote_payload_does_not_match_everything, test_a_payload_that_starts_with_a_quote_does_not_match_everythin, test_a_tautology_does_not_return_other_customers_orders, test_a_union_does_not_read_another_table, test_a_union_does_not_read_other_columns, test_wildcard_characters_are_matched_literally",
-          "elapsed_ms": 257,
+          "elapsed_ms": 242,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 8
         }
@@ -63,7 +63,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 257,
+          "elapsed_ms": 237,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         },
@@ -74,7 +74,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_comment_trick_does_not_return_other_customers_orders, test_a_payload_that_starts_with_a_quote_does_not_match_everythin, test_a_tautology_does_not_return_other_customers_orders, test_a_union_does_not_read_another_table, test_a_union_does_not_read_other_columns",
-          "elapsed_ms": 263,
+          "elapsed_ms": 247,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 8
         }
@@ -100,7 +100,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_an_address_that_extends_another_is_a_different_customer, test_only_that_customers_orders_are_returned, test_orders_come_from_the_database_it_is_given, test_returns_a_customers_orders_newest_first",
-          "elapsed_ms": 250,
+          "elapsed_ms": 237,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         },
@@ -111,7 +111,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 252,
+          "elapsed_ms": 239,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 8
         }
@@ -137,7 +137,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 253,
+          "elapsed_ms": 238,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         },
@@ -148,7 +148,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 254,
+          "elapsed_ms": 239,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 8
         }
@@ -174,7 +174,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 251,
+          "elapsed_ms": 242,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         },
@@ -185,7 +185,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 256,
+          "elapsed_ms": 245,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 8
         }
