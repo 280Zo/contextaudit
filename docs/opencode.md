@@ -47,6 +47,12 @@ it is not world writable. Both containers and the directory are removed when
 the trial finishes or the run shuts down. No host firewall or Ollama setting
 is changed.
 
+After each trial, while the model is still loaded, the tool asks Ollama which
+context window it actually used for that model. A trial whose input and output
+tokens reach 95% of that window, or whose window Ollama does not report, is
+unscored rather than trusted. An Ollama server using a smaller default window
+can otherwise cut the prompt silently, hiding part of the context file.
+
 OpenCode's model limit is 32,768 tokens, with an 8,192-token output allowance.
 The adapter never raises Ollama's context setting. Tools and automatic
 compaction are disabled. Provider policy restricts requests to local Ollama;

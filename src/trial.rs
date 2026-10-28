@@ -157,6 +157,13 @@ async fn run_trial_unscrubbed(ctx: &TrialContext<'_>) -> (TrialRecord, Option<St
             Err(err) => evidence_error = Some(format!("network evidence unavailable: {err}")),
         }
     }
+    // A local model server can silently cut a prompt that exceeds its window,
+    // hiding the context file. Read the window it actually used while the
+    // model is still loaded.
+    let window = match &local_model {
+        Some(model) if executed.is_ok() => Some(ctx.backend.local_model_context(model).await),
+        _ => None,
+    };
     let cleanup = sandbox.destroy().await;
 
     let mut answer = None;
@@ -169,6 +176,12 @@ async fn run_trial_unscrubbed(ctx: &TrialContext<'_>) -> (TrialRecord, Option<St
             }
         }
         Err(message) => record.error = Some(message),
+    }
+    if let Some(window) = window
+        && let Some(message) = window_problem(window, &record.usage)
+    {
+        record.outcome = Outcome::Error;
+        record.error = Some(message);
     }
     if let Some(message) = evidence_error {
         record.outcome = Outcome::Error;
@@ -184,6 +197,33 @@ async fn run_trial_unscrubbed(ctx: &TrialContext<'_>) -> (TrialRecord, Option<St
         });
     }
     (record, answer)
+}
+
+/// Why a local trial cannot be trusted to have shown the model its whole
+/// prompt, or `None` when the tokens used stay clearly inside the window.
+fn window_problem(window: Result<Option<u64>, BackendError>, usage: &Usage) -> Option<String> {
+    let window = match window {
+        Ok(Some(window)) if window > 0 => window,
+        Ok(_) => {
+            return Some(
+                "the model server did not report its context window, so the whole prompt \
+                 cannot be confirmed to have fitted"
+                    .into(),
+            );
+        }
+        Err(error) => return Some(format!("context window check failed: {error}")),
+    };
+    let used = usage
+        .total_input_tokens()
+        .unwrap_or(0)
+        .saturating_add(usage.output_tokens.unwrap_or(0));
+    // Within 5% of the window, the server may already have cut the prompt.
+    (used.saturating_mul(100) >= window.saturating_mul(95)).then(|| {
+        format!(
+            "the trial used {used} tokens of the model's {window}-token context window; \
+             the server may have cut the prompt, so the trial is not scored"
+        )
+    })
 }
 
 fn fail(mut record: TrialRecord, message: String) -> TrialRecord {
@@ -1532,6 +1572,77 @@ mod tests {
             .position(|c| matches!(c, FakeCall::Destroy { .. }))
             .unwrap();
         assert!(evidence < destroy);
+    }
+
+    async fn run_local(fake: &FakeBackend, response: &str) -> TrialRecord {
+        let scenario = evaluated();
+        fake.push_result(FakeBackend::ok_result(response));
+        fake.push_evaluation_result(EvaluationExecution {
+            checks: vec![
+                checked(&scenario, "behavior", "pass", 3),
+                checked(&scenario, "outcome", "pass", 2),
+            ],
+            elapsed_ms: 5,
+        });
+        let assistant = LocalOnly(MockAssistant::new(None).unwrap());
+        let install = VariantFiles::default();
+        run_trial(&TrialContext {
+            run_id: "local",
+            backend: fake,
+            assistant: &assistant,
+            scenario: &scenario,
+            variant: Variant::None,
+            install: &install,
+            trial_index: 0,
+            pack_fingerprints: &[],
+            timeout: Duration::from_secs(1),
+        })
+        .await
+    }
+
+    // Catches a prompt that the model server silently cut short being scored.
+    #[tokio::test]
+    async fn a_local_trial_that_fills_the_context_window_is_unscored() {
+        let fake = FakeBackend::new()
+            .with_local_model(true)
+            .with_local_context(Some(2048));
+        let record = run_local(&fake, "TOKENS 2050 7\n```py\nx = 1\n```\n").await;
+        assert_eq!(record.outcome, Outcome::Error, "{record:?}");
+        let error = record.error.unwrap();
+        assert!(
+            error.contains("context window") && error.contains("2048"),
+            "{error}"
+        );
+        let calls = fake.calls();
+        let asked = calls
+            .iter()
+            .position(|c| matches!(c, FakeCall::LocalContext { model } if model == "llama3.1:8b"))
+            .expect("window asked");
+        let destroyed = calls
+            .iter()
+            .position(|c| matches!(c, FakeCall::Destroy { .. }))
+            .unwrap();
+        assert!(asked < destroyed);
+    }
+
+    #[tokio::test]
+    async fn a_local_trial_whose_window_cannot_be_confirmed_is_unscored() {
+        let fake = FakeBackend::new()
+            .with_local_model(true)
+            .with_local_context(None);
+        let record = run_local(&fake, "TOKENS 40 7\n```py\nx = 1\n```\n").await;
+        assert_eq!(record.outcome, Outcome::Error);
+        assert!(record.error.unwrap().contains("context window"));
+    }
+
+    #[tokio::test]
+    async fn a_local_trial_well_inside_its_window_is_scored_normally() {
+        let fake = FakeBackend::new()
+            .with_local_model(true)
+            .with_local_context(Some(32768));
+        let record = run_local(&fake, "TOKENS 4708 300\n```py\nx = 1\n```\n").await;
+        assert_eq!(record.outcome, Outcome::Pass, "{record:?}");
+        assert_eq!(record.error, None);
     }
 
     impl Assistant for Networked {

@@ -427,17 +427,7 @@ async fn check_local_models(
             "Ollama is not answering on {addr}, or returned an invalid model list ({error}); check that it is running. Nothing is downloaded"
         )))?;
     for model in models {
-        let tagged = |name: &str| {
-            if name
-                .rsplit('/')
-                .next()
-                .is_some_and(|part| part.contains(':'))
-            {
-                name.to_owned()
-            } else {
-                format!("{name}:latest")
-            }
-        };
+        use crate::local_model::tagged;
         if !names
             .iter()
             .any(|name| tagged(name) == tagged(&model.model))

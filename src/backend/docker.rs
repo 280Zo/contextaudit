@@ -281,6 +281,20 @@ impl Backend for DockerBackend {
         local_model::acquire_local_model(self, image, model).await
     }
 
+    async fn local_model_context(
+        &self,
+        model: &crate::local_model::LocalModel,
+    ) -> Result<Option<u64>, BackendError> {
+        let addr = std::net::SocketAddr::from(([127, 0, 0, 1], self.ollama_port));
+        let model = model.clone();
+        tokio::task::spawn_blocking(move || {
+            crate::local_model::loaded_context_length(addr, &model, Duration::from_secs(5))
+        })
+        .await
+        .map_err(|_| BackendError::Network("the context window check did not finish".into()))?
+        .map_err(|error| BackendError::Network(error.to_string()))
+    }
+
     async fn acquire_networked(
         &self,
         image: &ImageRef,

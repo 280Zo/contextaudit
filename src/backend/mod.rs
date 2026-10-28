@@ -65,6 +65,14 @@ pub trait Backend: Send + Sync {
     ) -> Result<Box<dyn Sandbox>, BackendError> {
         Err(BackendError::NetworkUnsupported)
     }
+    /// The context window the model server is using for `model` right now,
+    /// or `None` when it cannot say.
+    async fn local_model_context(
+        &self,
+        _model: &crate::local_model::LocalModel,
+    ) -> Result<Option<u64>, BackendError> {
+        Err(BackendError::NetworkUnsupported)
+    }
     /// Like [`Backend::acquire`], but the sandbox may reach only the hosts in
     /// `policy`, through an allow-list relay that belongs to this sandbox.
     async fn acquire_networked(

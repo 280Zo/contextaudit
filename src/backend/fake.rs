@@ -46,6 +46,9 @@ pub enum FakeCall {
         image: ImageRef,
         model: String,
     },
+    LocalContext {
+        model: String,
+    },
     NetworkEvidence {
         sandbox: usize,
     },
@@ -90,6 +93,7 @@ pub struct FakeBackend {
     isolates: bool,
     network: bool,
     local_model: bool,
+    local_context: Option<u64>,
     images_missing: bool,
 }
 
@@ -107,6 +111,7 @@ impl FakeBackend {
             isolates: true,
             network: false,
             local_model: false,
+            local_context: Some(32768),
             images_missing: false,
         }
     }
@@ -124,6 +129,12 @@ impl FakeBackend {
 
     pub fn with_local_model(mut self, enabled: bool) -> Self {
         self.local_model = enabled;
+        self
+    }
+
+    /// The window `local_model_context` reports (default 32768).
+    pub fn with_local_context(mut self, window: Option<u64>) -> Self {
+        self.local_context = window;
         self
     }
 
@@ -280,6 +291,16 @@ impl Backend for FakeBackend {
 
     fn supports_local_model(&self) -> bool {
         self.local_model
+    }
+
+    async fn local_model_context(
+        &self,
+        model: &crate::local_model::LocalModel,
+    ) -> Result<Option<u64>, BackendError> {
+        self.lock().calls.push(FakeCall::LocalContext {
+            model: model.model.clone(),
+        });
+        Ok(self.local_context)
     }
 
     async fn acquire_local_model(

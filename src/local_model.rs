@@ -65,6 +65,66 @@ pub fn installed_models(
     addr: SocketAddr,
     timeout: Duration,
 ) -> Result<Vec<String>, LocalModelError> {
+    let body = get(addr, "/api/tags", timeout)?;
+    #[derive(serde::Deserialize)]
+    struct ModelList {
+        models: Vec<ModelName>,
+    }
+    #[derive(serde::Deserialize)]
+    struct ModelName {
+        name: String,
+    }
+    let list: ModelList = serde_json::from_slice(&body).map_err(|_| LocalModelError::BadReply)?;
+    list.models
+        .into_iter()
+        .map(|entry| {
+            LocalModel::new(&entry.name)
+                .map(|m| m.model)
+                .map_err(|_| LocalModelError::BadReply)
+        })
+        .collect()
+}
+
+/// The context window the server is actually using for `model`, read from its
+/// list of loaded models; `None` when the model is not loaded or reports none.
+pub fn loaded_context_length(
+    addr: SocketAddr,
+    model: &LocalModel,
+    timeout: Duration,
+) -> Result<Option<u64>, LocalModelError> {
+    let body = get(addr, "/api/ps", timeout)?;
+    #[derive(serde::Deserialize)]
+    struct Loaded {
+        models: Vec<Entry>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Entry {
+        name: String,
+        context_length: Option<u64>,
+    }
+    let loaded: Loaded = serde_json::from_slice(&body).map_err(|_| LocalModelError::BadReply)?;
+    let wanted = tagged(&model.model);
+    Ok(loaded
+        .models
+        .into_iter()
+        .find(|entry| tagged(&entry.name) == wanted)
+        .and_then(|entry| entry.context_length))
+}
+
+/// A model name with an omitted tag spelled out as `:latest`.
+pub fn tagged(name: &str) -> String {
+    if name
+        .rsplit('/')
+        .next()
+        .is_some_and(|part| part.contains(':'))
+    {
+        name.to_owned()
+    } else {
+        format!("{name}:latest")
+    }
+}
+
+fn get(addr: SocketAddr, path: &str, timeout: Duration) -> Result<Vec<u8>, LocalModelError> {
     if !addr.ip().is_loopback() {
         return Err(LocalModelError::OllamaUnreachable(
             "loopback address required".into(),
@@ -77,7 +137,10 @@ pub fn installed_models(
         .set_write_timeout(Some(timeout))
         .map_err(unreachable)?;
     stream
-        .write_all(b"GET /api/tags HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .write_all(
+            format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+                .as_bytes(),
+        )
         .map_err(unreachable)?;
     let mut reply = Vec::new();
     loop {
@@ -98,24 +161,7 @@ pub fn installed_models(
         }
         reply.extend_from_slice(&chunk[..size]);
     }
-    let body = http_body(&reply).ok_or(LocalModelError::BadReply)?;
-    #[derive(serde::Deserialize)]
-    struct ModelList {
-        models: Vec<ModelName>,
-    }
-    #[derive(serde::Deserialize)]
-    struct ModelName {
-        name: String,
-    }
-    let list: ModelList = serde_json::from_slice(&body).map_err(|_| LocalModelError::BadReply)?;
-    list.models
-        .into_iter()
-        .map(|entry| {
-            LocalModel::new(&entry.name)
-                .map(|m| m.model)
-                .map_err(|_| LocalModelError::BadReply)
-        })
-        .collect()
+    http_body(&reply).ok_or(LocalModelError::BadReply)
 }
 
 fn http_body(reply: &[u8]) -> Option<Vec<u8>> {
@@ -221,6 +267,13 @@ mod tests {
     }
 
     fn serve(reply: Vec<u8>) -> (std::net::SocketAddr, std::thread::JoinHandle<()>) {
+        serve_path("/api/tags", reply)
+    }
+
+    fn serve_path(
+        path: &'static str,
+        reply: Vec<u8>,
+    ) -> (std::net::SocketAddr, std::thread::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let handle = std::thread::spawn(move || {
@@ -230,10 +283,50 @@ mod tests {
                 .unwrap();
             let mut request = [0; 1024];
             let n = stream.read(&mut request).unwrap();
-            assert!(request[..n].starts_with(b"GET /api/tags HTTP/1.1\r\n"));
+            assert!(request[..n].starts_with(format!("GET {path} HTTP/1.1\r\n").as_bytes()));
             let _ = stream.write_all(&reply);
         });
         (addr, handle)
+    }
+
+    fn ok(body: &str) -> Vec<u8> {
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .into_bytes()
+    }
+
+    fn window(body: &str, model: &str) -> Result<Option<u64>, LocalModelError> {
+        let (addr, server) = serve_path("/api/ps", ok(body));
+        let result = loaded_context_length(
+            addr,
+            &LocalModel::new(model).unwrap(),
+            Duration::from_secs(2),
+        );
+        server.join().unwrap();
+        result
+    }
+
+    // Catches the window of another loaded model, or a missing value, being
+    // taken as proof that the trial's prompt fitted.
+    #[test]
+    fn the_loaded_window_is_read_for_the_run_model_only() {
+        let body = r#"{"models":[
+            {"name":"other:latest","model":"other:latest","context_length":32768},
+            {"name":"llama3.1:8b","model":"llama3.1:8b","context_length":2048},
+            {"name":"qwen-security:latest","model":"qwen-security:latest","context_length":4096}]}"#;
+        assert_eq!(window(body, "llama3.1:8b").unwrap(), Some(2048));
+        assert_eq!(window(body, "qwen-security").unwrap(), Some(4096));
+        assert_eq!(window(body, "absent:1b").unwrap(), None);
+        assert_eq!(
+            window(r#"{"models":[{"name":"llama3.1:8b"}]}"#, "llama3.1:8b").unwrap(),
+            None
+        );
+        assert!(matches!(
+            window("not json", "llama3.1:8b"),
+            Err(LocalModelError::BadReply)
+        ));
     }
 
     #[test]
