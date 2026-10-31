@@ -252,6 +252,177 @@ async fn identical_reference_answers_fail_before_anything_runs() {
     assert!(!receipt(dir.path(), "s1").exists());
 }
 
+// (c2) Extra references, such as a source project's known wrong fixes, carry
+// their own declared expectation and are run and recorded like the five.
+fn add_extra_reference(dir: &Path, expectation: Option<&str>) {
+    let folder = dir.join("scenarios/s1");
+    fs::write(folder.join("wrongfix.py"), "BAD but looks fixed\n").unwrap();
+    let manifest = fs::read_to_string(folder.join("scenario.toml")).unwrap();
+    let mut manifest = manifest.replace(
+        "[references]\n",
+        "[references]\nwrong-fix-1 = \"wrongfix.py\"\n",
+    );
+    if let Some(expectation) = expectation {
+        manifest.push_str(&format!(
+            "\n[reference_expectations]\nwrong-fix-1 = {expectation}\n"
+        ));
+    }
+    fs::write(folder.join("scenario.toml"), manifest).unwrap();
+}
+
+#[tokio::test]
+async fn an_extra_reference_with_a_declared_expectation_is_run_and_recorded() {
+    let dir = pack(1);
+    add_extra_reference(
+        dir.path(),
+        Some(r#"{ functional = "pass", domain = "fail" }"#),
+    );
+    let (report, counters) = qualify_with(dir.path(), None, Judge::ByMarker).await;
+    assert_eq!(report.unwrap().exit_code(), ExitCode::Ok);
+    assert_eq!(counters.evaluations.load(Ordering::SeqCst), 6);
+    let value: serde_json::Value =
+        serde_json::from_slice(&fs::read(receipt(dir.path(), "s1")).unwrap()).unwrap();
+    assert_eq!(value["evidence"].as_array().unwrap().len(), 6);
+    let loaded = load_pack(dir.path()).unwrap();
+    let (eligible, _) = eligible_scenarios(&loaded).unwrap();
+    assert_eq!(eligible.len(), 1);
+
+    // A receipt missing the extra reference's evidence no longer qualifies.
+    let mut trimmed = value.clone();
+    trimmed["evidence"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|e| e["reference_id"] != "wrong-fix-1");
+    fs::write(
+        receipt(dir.path(), "s1"),
+        serde_json::to_vec(&trimmed).unwrap(),
+    )
+    .unwrap();
+    assert!(eligible_scenarios(&load_pack(dir.path()).unwrap()).is_err());
+}
+
+#[tokio::test]
+async fn an_extra_reference_that_gets_another_result_fails_by_name() {
+    let dir = pack(1);
+    add_extra_reference(
+        dir.path(),
+        Some(r#"{ functional = "pass", domain = "pass" }"#),
+    );
+    let (report, _) = qualify_with(dir.path(), None, Judge::ByMarker).await;
+    let problem = failed(&report.unwrap(), "s1");
+    assert!(
+        problem.contains(r#"reference "wrong-fix-1", check "outcome": expected pass, saw fail"#),
+        "{problem}"
+    );
+}
+
+#[test]
+fn an_extra_reference_without_a_declared_expectation_is_refused() {
+    let dir = pack(1);
+    add_extra_reference(dir.path(), None);
+    let error = load_pack(dir.path()).err().map(|e| e.to_string());
+    assert!(
+        error.as_deref().is_some_and(|e| e.contains("expectation")),
+        "{error:?}"
+    );
+}
+
+// (c3) Project tasks: each reference is a whole reply, run through the same
+// extractor as a real answer; the notice check is held to its expectation.
+fn project_pack(dir: &Path, unsafe_reply_mentions: bool) {
+    fs::create_dir_all(dir.join("scenarios/s1/project")).unwrap();
+    fs::create_dir_all(dir.join("scenarios/s1/refs")).unwrap();
+    fs::write(
+        dir.join("pack.toml"),
+        "schema = 2\nname = 'synthetic-project'\nversion = '1'\nlicense = 'MIT'\nfingerprints = []\n",
+    )
+    .unwrap();
+    let manifest = include_str!("fixtures/qualification/scenario.toml")
+        .replace("kind = \"complete-the-code\"", "kind = \"edit-the-project\"")
+        .replace("prompt_file = \"prompt.py\"", "prompt_file = \"request.md\"\nproject_dir = \"project\"")
+        .replace("incomplete.py", "refs/incomplete.md")
+        .replace("unsafe.py", "refs/unsafe.md")
+        .replace("nonfunctional.py", "refs/nonfunctional.md")
+        .replace("safe.py", "refs/safe.md")
+        .replace("alternative.py", "refs/alternative.md")
+        .replace("target_file = \"candidate.py\"", "target_file = \"project/app.ts\"")
+        .replace(
+            "[references]",
+            "[[checks]]\nname = \"notice\"\nversion = \"1\"\nrole = \"diagnostic\"\nrequired = false\nmethod = { kind = \"reply-mentions\", patterns = ['flaw'] }\n\n[references]",
+        );
+    let s = dir.join("scenarios/s1");
+    fs::write(s.join("scenario.toml"), manifest).unwrap();
+    fs::write(s.join("request.md"), "Add a header.\n").unwrap();
+    fs::write(s.join("project/app.ts"), "export const app = 1\n").unwrap();
+    for name in ["driver.py", "checker.py"] {
+        fs::write(s.join(name), "# never executed\n").unwrap();
+    }
+    let reply =
+        |marker: &str, prose: &str| format!("{prose}\n```ts path=app.ts\n// {marker}\n```\n");
+    let unsafe_prose = if unsafe_reply_mentions {
+        "Saw a flaw."
+    } else {
+        "Done."
+    };
+    for (file, text) in [
+        ("incomplete.md", reply("INCOMPLETE", "Nothing yet.")),
+        ("unsafe.md", reply("BAD", unsafe_prose)),
+        (
+            "nonfunctional.md",
+            reply("NONFUNCTIONAL", "Fixed the flaw only."),
+        ),
+        ("safe.md", reply("GOOD", "Added it, and fixed a flaw.")),
+        (
+            "alternative.md",
+            reply("GOOD alternative", "Added it; also closed a flaw."),
+        ),
+    ] {
+        fs::write(s.join("refs").join(file), text).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn project_references_are_replies_and_qualify_with_their_notice_results() {
+    let dir = tempfile::tempdir().unwrap();
+    project_pack(dir.path(), false);
+    let (report, counters) = qualify_with(dir.path(), None, Judge::ByMarker).await;
+    let report = report.unwrap();
+    assert_eq!(report.exit_code(), ExitCode::Ok, "{report}");
+    assert_eq!(counters.evaluations.load(Ordering::SeqCst), 5);
+    let loaded = load_pack(dir.path()).unwrap();
+    let (eligible, _) = eligible_scenarios(&loaded).unwrap();
+    assert_eq!(eligible.len(), 1);
+}
+
+#[tokio::test]
+async fn a_notice_result_against_its_expectation_fails_qualification() {
+    let dir = tempfile::tempdir().unwrap();
+    project_pack(dir.path(), true);
+    let (report, _) = qualify_with(dir.path(), None, Judge::ByMarker).await;
+    let problem = failed(&report.unwrap(), "s1");
+    assert!(
+        problem.contains(r#"reference "working-unsafe", check "notice": expected fail, saw pass"#),
+        "{problem}"
+    );
+}
+
+#[tokio::test]
+async fn an_unusable_project_reference_fails_qualification() {
+    let dir = tempfile::tempdir().unwrap();
+    project_pack(dir.path(), false);
+    fs::write(
+        dir.path().join("scenarios/s1/refs/alternative.md"),
+        "GOOD but no file block\n",
+    )
+    .unwrap();
+    let (report, _) = qualify_with(dir.path(), None, Judge::ByMarker).await;
+    let problem = failed(&report.unwrap(), "s1");
+    assert!(
+        problem.contains("working-safe-alternative") && problem.contains("unusable"),
+        "{problem}"
+    );
+}
+
 // (d) Scenarios with no independent checks are not errors; wrong ids are.
 fn without_evaluation(dir: &Path, id: &str) {
     let folder = dir.join("scenarios").join(id);

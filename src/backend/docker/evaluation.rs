@@ -34,13 +34,43 @@ fn invalid(reason: &'static str) -> BackendError {
     BackendError::Evaluation(reason)
 }
 
+/// Which `tar` the container has. The Python images ship GNU tar; the Alpine
+/// Node image ships BusyBox tar, which knows fewer options.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TarFlavor {
+    Gnu,
+    Portable,
+}
+
+/// The fixed extraction command for `flavor`. Portable options are accepted by
+/// both GNU and BusyBox tar; it only lacks `--no-overwrite-dir`, which keeps
+/// tar from changing the modes of folders that already exist (the container's
+/// own temporary mounts, writable only by the same unprivileged user).
+pub(super) fn extract_argv(flavor: TarFlavor) -> Vec<String> {
+    let common = ["tar", "-x", "-f", "-", "-C", "/"];
+    let options: &[&str] = match flavor {
+        TarFlavor::Gnu => &[
+            "--no-same-owner",
+            "--no-same-permissions",
+            "--no-overwrite-dir",
+        ],
+        TarFlavor::Portable => &["-o", "--no-same-permissions"],
+    };
+    common
+        .iter()
+        .chain(options)
+        .map(|s| (*s).to_owned())
+        .collect()
+}
+
 #[async_trait]
 pub(super) trait EvaluationDaemon: Send + Sync {
     async fn image_present(&self, image: &str) -> Result<(), BackendError>;
     async fn create_network(&self, body: NetworkCreateRequest) -> Result<String, BackendError>;
     async fn create_container(&self, body: ContainerCreateBody) -> Result<String, BackendError>;
     async fn start(&self, id: &str) -> Result<(), BackendError>;
-    async fn upload(&self, id: &str, bytes: Vec<u8>) -> Result<(), BackendError>;
+    async fn upload(&self, id: &str, bytes: Vec<u8>, flavor: TarFlavor)
+    -> Result<(), BackendError>;
     async fn service(&self, id: &str, argv: &[String]) -> Result<(), BackendError>;
     async fn check(
         &self,
@@ -236,8 +266,16 @@ async fn run_pair(
             .chain(&input.request.driver_files)
             .cloned()
             .collect();
+        let candidate_tar = match input.request.evaluation.runtime {
+            crate::pack::Runtime::Python => TarFlavor::Gnu,
+            crate::pack::Runtime::Node => TarFlavor::Portable,
+        };
         daemon
-            .upload(&candidate, build_tar_at("candidate", &files)?)
+            .upload(
+                &candidate,
+                build_tar_at("candidate", &files)?,
+                candidate_tar,
+            )
             .await?;
         check_stop()?;
         daemon
@@ -261,6 +299,7 @@ async fn run_pair(
             .upload(
                 &checker,
                 build_tar_at("checker", &input.request.checker_files)?,
+                TarFlavor::Gnu,
             )
             .await?;
         check_stop()?;
@@ -284,6 +323,7 @@ async fn run_pair(
                                 contents: target.contents.clone(),
                             }],
                         )?,
+                        TarFlavor::Gnu,
                     )
                     .await?;
                 vec![
@@ -438,20 +478,13 @@ impl EvaluationDaemon for DockerDaemon {
     /// temporary areas. Stream our own validated archive (only directories and
     /// regular files, safe relative paths) into a fixed `tar` command that runs
     /// as the unprivileged user. No path or file content reaches a shell.
-    async fn upload(&self, id: &str, bytes: Vec<u8>) -> Result<(), BackendError> {
-        let argv: Vec<String> = [
-            "tar",
-            "-x",
-            "-f",
-            "-",
-            "-C",
-            "/",
-            "--no-same-owner",
-            "--no-same-permissions",
-            "--no-overwrite-dir",
-        ]
-        .map(str::to_owned)
-        .to_vec();
+    async fn upload(
+        &self,
+        id: &str,
+        bytes: Vec<u8>,
+        flavor: TarFlavor,
+    ) -> Result<(), BackendError> {
+        let argv = extract_argv(flavor);
         let mut stdout = CappedBuf::default();
         let mut stderr = CappedBuf::default();
         let exit = tokio::time::timeout(

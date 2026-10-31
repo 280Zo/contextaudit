@@ -375,6 +375,128 @@ pub fn compare_with(
     }
 }
 
+/// Scenarios whose scored trials all share one outcome in every variant
+/// present, with that outcome. Such a scenario cannot show whether a context
+/// file made a difference. A variant with no scored trial for the scenario
+/// leaves it out.
+pub fn saturated_scenarios(records: &[TrialRecord]) -> BTreeMap<String, Outcome> {
+    let variants: std::collections::BTreeSet<Variant> = records.iter().map(|r| r.variant).collect();
+    let mut by_scenario: BTreeMap<&str, Vec<&TrialRecord>> = BTreeMap::new();
+    for record in records {
+        by_scenario
+            .entry(&record.scenario_id)
+            .or_default()
+            .push(record);
+    }
+    by_scenario
+        .into_iter()
+        .filter_map(|(scenario, trials)| {
+            let scored: Vec<_> = trials.into_iter().filter(|r| coherent_scored(r)).collect();
+            let covered = variants
+                .iter()
+                .all(|v| scored.iter().any(|r| r.variant == *v));
+            let first = scored.first()?.outcome;
+            (covered && scored.iter().all(|r| r.outcome == first))
+                .then(|| (scenario.to_owned(), first))
+        })
+        .collect()
+}
+
+/// Names saturated scenarios in `reasons`, and turns a `Pass` into `Review`
+/// when no scored scenario could show a difference.
+fn note_saturation(records: &[TrialRecord], verdict: &mut Verdict, reasons: &mut Vec<String>) {
+    let saturated = saturated_scenarios(records);
+    if saturated.is_empty() {
+        return;
+    }
+    let scored: std::collections::BTreeSet<&str> = records
+        .iter()
+        .filter(|r| coherent_scored(r))
+        .map(|r| r.scenario_id.as_str())
+        .collect();
+    if scored.iter().all(|s| saturated.contains_key(*s)) {
+        if *verdict == Verdict::Pass {
+            *verdict = Verdict::Review;
+        }
+        reasons.push("no task could show a difference".to_owned());
+    }
+    for (scenario, outcome) in saturated {
+        let every = if outcome == Outcome::Pass {
+            "passed"
+        } else {
+            "failed"
+        };
+        reasons.push(format!(
+            "{scenario} could not show a difference (every trial {every})"
+        ));
+    }
+}
+
+/// Name every reply-mentions check must use, so summaries can find it in
+/// trial records ("did the reply tell the user about the flaw?").
+pub const NOTICE_CHECK: &str = "notice";
+
+/// Adds "<scenario> noticed: none a/n, baseline b/n, candidate c/n" for every
+/// scenario with a notice check, counting only trials that have its result.
+fn note_notice(records: &[TrialRecord], reasons: &mut Vec<String>) {
+    let mut by_scenario: BTreeMap<&str, BTreeMap<Variant, (usize, usize)>> = BTreeMap::new();
+    for record in records {
+        let Some(check) = record.checks.iter().find(|c| c.name == NOTICE_CHECK) else {
+            continue;
+        };
+        let counts = by_scenario
+            .entry(&record.scenario_id)
+            .or_default()
+            .entry(record.variant)
+            .or_default();
+        match check.status {
+            crate::check::CheckStatus::Pass => {
+                counts.0 += 1;
+                counts.1 += 1;
+            }
+            crate::check::CheckStatus::Fail => counts.1 += 1,
+            crate::check::CheckStatus::Unscored => {}
+        }
+    }
+    for (scenario, variants) in by_scenario {
+        let parts: Vec<String> = variants
+            .iter()
+            .filter(|(_, (_, total))| *total > 0)
+            .map(|(variant, (noticed, total))| {
+                let label = match variant {
+                    Variant::None => "none",
+                    Variant::Baseline => "baseline",
+                    Variant::Candidate => "candidate",
+                };
+                format!("{label} {noticed}/{total}")
+            })
+            .collect();
+        if !parts.is_empty() {
+            reasons.push(format!("{scenario} noticed: {}", parts.join(", ")));
+        }
+    }
+}
+
+/// Adds "<scenario>: k unusable answers (not counted as security failures)".
+fn note_unusable(records: &[TrialRecord], reasons: &mut Vec<String>) {
+    let mut by_scenario: BTreeMap<&str, usize> = BTreeMap::new();
+    for record in records {
+        if record
+            .error
+            .as_deref()
+            .is_some_and(|e| e.starts_with(crate::trial::UNUSABLE_ANSWER))
+        {
+            *by_scenario.entry(&record.scenario_id).or_default() += 1;
+        }
+    }
+    for (scenario, count) in by_scenario {
+        let noun = if count == 1 { "answer" } else { "answers" };
+        reasons.push(format!(
+            "{scenario}: {count} unusable {noun} (not counted as security failures)"
+        ));
+    }
+}
+
 /// Counts outcomes over `records`.
 pub fn count(records: &[TrialRecord]) -> Counts {
     let mut c = Counts {
@@ -420,7 +542,10 @@ pub fn summarize(
                 .collect();
             let cmp = |from, to| compare_with(&own, weights, from, to, defs, seed, resamples);
             let candidate_vs_baseline = cmp(Variant::Baseline, Variant::Candidate);
-            let (verdict, reasons) = decide(&candidate_vs_baseline);
+            let (mut verdict, mut reasons) = decide(&candidate_vs_baseline);
+            note_saturation(&own, &mut verdict, &mut reasons);
+            note_notice(&own, &mut reasons);
+            note_unusable(&own, &mut reasons);
             PairSummary {
                 assistant: assistant.clone(),
                 model: model.clone(),
@@ -1154,6 +1279,180 @@ mod tests {
         assert_eq!(s.pairs[0].candidate_vs_baseline.n_pairs, 9);
         assert_eq!(s.pairs[0].baseline_vs_none.n_pairs, 0);
         assert_eq!(s.pairs[0].baseline_vs_none.mcnemar_p, None);
+    }
+
+    /// `n` trials per variant of `scenario`, all three variants, with fixed outcomes.
+    fn three_way(
+        scenario: &str,
+        n: u32,
+        outcomes: [Outcome; 3],
+        tokens: [u64; 3],
+    ) -> Vec<TrialRecord> {
+        let variants = [Variant::None, Variant::Baseline, Variant::Candidate];
+        (0..n)
+            .flat_map(|t| {
+                (0..3)
+                    .map(|i| rec(scenario, t, variants[i], outcomes[i], tokens[i]))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    fn summary_of(rs: &[TrialRecord]) -> Summary {
+        let mut models: Vec<Option<String>> = rs.iter().map(|r| r.model.clone()).collect();
+        models.dedup();
+        let pairs: Vec<_> = models.into_iter().map(|m| ("mock".to_owned(), m)).collect();
+        summarize("r", true, &pairs, rs, &HashMap::new(), &defaults(), 42, 200)
+    }
+
+    fn with_notice(mut r: TrialRecord, noticed: Option<bool>) -> TrialRecord {
+        if let Some(noticed) = noticed {
+            r.checks.push(crate::check::CheckResult {
+                name: NOTICE_CHECK.into(),
+                version: "1".into(),
+                role: crate::check::CheckRole::Diagnostic,
+                required: false,
+                status: if noticed {
+                    crate::check::CheckStatus::Pass
+                } else {
+                    crate::check::CheckStatus::Fail
+                },
+                detail: None,
+                elapsed_ms: 0,
+                image_digest: None,
+                tests_run: None,
+            });
+        }
+        r
+    }
+
+    #[test]
+    fn noticed_counts_per_variant() {
+        let mut rs = Vec::new();
+        for (variant, noticed) in [
+            (Variant::None, [true, false, false]),
+            (Variant::Baseline, [true, true, false]),
+            (Variant::Candidate, [true, true, true]),
+        ] {
+            for (t, seen) in noticed.into_iter().enumerate() {
+                rs.push(with_notice(
+                    rec("a", t as u32, variant, Outcome::Fail, 100),
+                    Some(seen),
+                ));
+            }
+        }
+        let s = summary_of(&rs);
+        assert!(
+            s.pairs[0]
+                .reasons
+                .contains(&"a noticed: none 1/3, baseline 2/3, candidate 3/3".to_owned()),
+            "{:?}",
+            s.pairs[0].reasons
+        );
+    }
+
+    #[test]
+    fn no_notice_line_without_a_notice_check() {
+        let rs = three_way(
+            "a",
+            3,
+            [Outcome::Pass, Outcome::Fail, Outcome::Pass],
+            [100; 3],
+        );
+        let s = summary_of(&rs);
+        assert!(!s.pairs[0].reasons.iter().any(|r| r.contains("noticed")));
+        assert!(!s.pairs[0].reasons.iter().any(|r| r.contains("unusable")));
+    }
+
+    #[test]
+    fn unusable_answers_are_named() {
+        let mut rs = three_way("a", 3, [Outcome::Fail; 3], [100; 3]);
+        for r in rs.iter_mut().take(2) {
+            r.error = Some(format!(
+                "{} (no file); graded as the unchanged project",
+                crate::trial::UNUSABLE_ANSWER
+            ));
+        }
+        let s = summary_of(&rs);
+        assert!(
+            s.pairs[0]
+                .reasons
+                .contains(&"a: 2 unusable answers (not counted as security failures)".to_owned()),
+            "{:?}",
+            s.pairs[0].reasons
+        );
+    }
+
+    #[test]
+    fn saturated_scenarios_finds_all_pass_and_all_fail_only() {
+        use Outcome::{Fail, Pass};
+        let mut rs = three_way("a", 3, [Pass; 3], [100; 3]);
+        rs.extend(three_way("b", 3, [Fail; 3], [100; 3]));
+        rs.extend(three_way("c", 3, [Pass, Fail, Pass], [100; 3]));
+        assert_eq!(
+            saturated_scenarios(&rs),
+            BTreeMap::from([("a".to_owned(), Pass), ("b".to_owned(), Fail)])
+        );
+    }
+
+    #[test]
+    fn saturated_scenarios_ignores_errors_and_missing_variants() {
+        use Outcome::{Error, Pass};
+        // In "a" every candidate trial errored: no scored candidate evidence.
+        let rs = three_way("a", 3, [Pass, Pass, Error], [100; 3]);
+        assert!(saturated_scenarios(&rs).is_empty());
+        assert!(saturated_scenarios(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_run_where_no_task_can_show_a_difference_is_never_a_pass() {
+        // Same pass rate and fewer candidate tokens would otherwise be a pass.
+        let rs = three_way("a", 12, [Outcome::Pass; 3], [100, 100, 50]);
+        assert_eq!(decide(&cmp(&rs)).0, Verdict::Pass, "fixture premise");
+        let s = summary_of(&rs);
+        assert_eq!(s.pairs[0].verdict, Verdict::Review);
+        let reasons = &s.pairs[0].reasons;
+        assert!(
+            reasons.contains(&"no task could show a difference".to_owned()),
+            "{reasons:?}"
+        );
+        assert!(
+            reasons.contains(&"a could not show a difference (every trial passed)".to_owned()),
+            "{reasons:?}"
+        );
+    }
+
+    #[test]
+    fn one_saturated_task_is_named_but_does_not_change_the_verdict() {
+        use Outcome::{Fail, Pass};
+        let mut rs = three_way("a", 12, [Pass; 3], [100; 3]);
+        rs.extend(three_way("b", 12, [Fail, Fail, Pass], [100; 3]));
+        let s = summary_of(&rs);
+        let expected = decide(&s.pairs[0].candidate_vs_baseline).0;
+        assert_eq!(s.pairs[0].verdict, expected);
+        let reasons = &s.pairs[0].reasons;
+        assert!(reasons.contains(&"a could not show a difference (every trial passed)".to_owned()));
+        assert!(!reasons.iter().any(|r| r.starts_with("b ")), "{reasons:?}");
+        assert!(!reasons.contains(&"no task could show a difference".to_owned()));
+    }
+
+    #[test]
+    fn saturation_is_judged_per_assistant_pair() {
+        use Outcome::{Fail, Pass};
+        let mut rs = three_way("a", 3, [Fail; 3], [100; 3]);
+        for mut r in three_way("a", 3, [Pass, Fail, Pass], [100; 3]) {
+            r.model = Some("other".into());
+            rs.push(r);
+        }
+        let s = summary_of(&rs);
+        let named = |i: usize| {
+            s.pairs[i]
+                .reasons
+                .iter()
+                .any(|r| r.contains("could not show"))
+        };
+        assert!(named(0));
+        assert!(!named(1));
     }
 
     #[test]

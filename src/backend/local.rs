@@ -216,6 +216,7 @@ mod tests {
             references: Default::default(),
             evaluation: None,
             reference_evidence_available: false,
+            project_dir: None,
         }
     }
 

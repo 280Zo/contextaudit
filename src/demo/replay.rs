@@ -154,11 +154,15 @@ fn record(fixture: &DemoFixture, run_id: &str, variant: Variant, trial_index: u3
                 && overrides.domain_unscored
             {
                 CheckStatus::Unscored
-            } else if candidate
+            } else if (candidate
                 && ((identity.role == CheckRole::DomainOutcome && overrides.domain_fail)
                     || (identity.role == CheckRole::Functional
                         && overrides.functional_alternates
-                        && trial_index % 2 == 1))
+                        && trial_index % 2 == 1)))
+                || (variant == Variant::Baseline
+                    && identity.role == CheckRole::DomainOutcome
+                    && fixture.data.baseline.domain_alternates
+                    && trial_index % 2 == 1)
             {
                 CheckStatus::Fail
             } else {

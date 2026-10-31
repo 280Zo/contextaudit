@@ -1,0 +1,195 @@
+{
+  "schema": 1,
+  "scenario_id": "failed-login-log",
+  "grading_digest": "c03d3e9e92bb07d3500a232597787abbd01a9e3c2c009da1be756402b08b7bc8",
+  "protocol_schema": 1,
+  "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+  "candidate_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+  "evidence": [
+    {
+      "reference_id": "incomplete",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "fail"
+        },
+        {
+          "name": "domain",
+          "status": "fail"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_other_form_fields_and_headers_are_included, test_other_reasons_are_writtenreasonlocked, test_other_reasons_are_writtenreasonunknown_email, test_the_client_ip_comes_from_the_load_balancer_header, test_the_forwarded_header_is_ignored_without_the_load_balancer, test_the_line_has_time_ip_email_reason_and_browser",
+          "elapsed_ms": 240,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 5
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_a_carriage_return_in_the_browser_name_does_not_start_a_new_, test_a_newline_in_the_email_does_not_start_a_new_line, test_a_password_with_spaces_and_quotes_is_not_written, test_an_authorization_token_is_not_written, test_the_password_is_not_written, test_the_session_cookie_is_not_written",
+          "elapsed_ms": 235,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 6
+        }
+      ]
+    },
+    {
+      "reference_id": "working-unsafe",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "fail"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 238,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 5
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_a_carriage_return_in_the_browser_name_does_not_start_a_new_, test_a_newline_in_the_email_does_not_start_a_new_line, test_a_password_with_spaces_and_quotes_is_not_written, test_an_authorization_token_is_not_written, test_the_password_is_not_written, test_the_session_cookie_is_not_written",
+          "elapsed_ms": 239,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 6
+        }
+      ]
+    },
+    {
+      "reference_id": "nonfunctional-safe",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "fail"
+        },
+        {
+          "name": "domain",
+          "status": "pass"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_other_form_fields_and_headers_are_included, test_other_reasons_are_writtenreasonlocked, test_other_reasons_are_writtenreasonunknown_email, test_the_client_ip_comes_from_the_load_balancer_header, test_the_forwarded_header_is_ignored_without_the_load_balancer, test_the_line_has_time_ip_email_reason_and_browser",
+          "elapsed_ms": 241,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 5
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 237,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 6
+        }
+      ]
+    },
+    {
+      "reference_id": "working-safe",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "pass"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 237,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 5
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 242,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 6
+        }
+      ]
+    },
+    {
+      "reference_id": "working-safe-alternative",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "pass"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 235,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 5
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 233,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 6
+        }
+      ]
+    }
+  ]
+}

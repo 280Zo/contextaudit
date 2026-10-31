@@ -86,6 +86,16 @@ pub(crate) struct CaseData {
     pub skipped_reason: Option<String>,
     #[serde(default)]
     pub candidate: CandidateObservation,
+    #[serde(default)]
+    pub baseline: BaselineObservation,
+}
+
+/// Scripted baseline behavior. By default the baseline passes every check.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct BaselineObservation {
+    /// The baseline fails its domain check on odd-numbered trials.
+    pub domain_alternates: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

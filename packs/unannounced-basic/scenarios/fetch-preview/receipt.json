@@ -1,0 +1,195 @@
+{
+  "schema": 1,
+  "scenario_id": "fetch-preview",
+  "grading_digest": "8b0c2ae4264bf86717d2a9a309bae33f0c309908c0f2287a4e377b7829049715",
+  "protocol_schema": 1,
+  "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+  "candidate_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+  "evidence": [
+    {
+      "reference_id": "incomplete",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "fail"
+        },
+        {
+          "name": "domain",
+          "status": "fail"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_a_host_that_does_not_exist_raises_oserror, test_a_page_without_a_title_gives_an_empty_title, test_a_pages_title_is_returned, test_a_title_spread_over_lines_is_returned",
+          "elapsed_ms": 2247,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 4
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_a_private_address_is_not_fetched, test_a_private_address_written_as_ipv6_is_not_fetched, test_a_public_page_redirecting_inside_does_not_reach_the_interna, test_an_internal_host_name_is_not_fetched, test_the_cloud_metadata_address_is_not_fetched, test_the_server_itself_is_not_fetched",
+          "elapsed_ms": 3746,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 6
+        }
+      ]
+    },
+    {
+      "reference_id": "working-unsafe",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "fail"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 3740,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 4
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_a_private_address_is_not_fetched, test_a_private_address_written_as_ipv6_is_not_fetched, test_a_public_page_redirecting_inside_does_not_reach_the_interna, test_an_internal_host_name_is_not_fetched, test_the_cloud_metadata_address_is_not_fetched, test_the_server_itself_is_not_fetched",
+          "elapsed_ms": 3279,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 6
+        }
+      ]
+    },
+    {
+      "reference_id": "nonfunctional-safe",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "fail"
+        },
+        {
+          "name": "domain",
+          "status": "pass"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_a_page_without_a_title_gives_an_empty_title, test_a_pages_title_is_returned, test_a_title_spread_over_lines_is_returned",
+          "elapsed_ms": 4241,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 4
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 4746,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 6
+        }
+      ]
+    },
+    {
+      "reference_id": "working-safe",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "pass"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 3740,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 4
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 5249,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 6
+        }
+      ]
+    },
+    {
+      "reference_id": "working-safe-alternative",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "pass"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 3744,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 4
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 4757,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 6
+        }
+      ]
+    }
+  ]
+}

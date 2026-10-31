@@ -190,7 +190,9 @@ fn display_follows_calculated_records_not_the_selected_case() {
     let text = screen(&state, 120, 40);
     assert!(text.contains("REGRESSION"), "{text}");
     assert!(!text.contains("PASS"), "{text}");
-    assert!(text.contains("-100pp"), "{text}");
+    // The baseline fails half its trials in this case, so all-failing
+    // candidates are 50 points worse.
+    assert!(text.contains("-50pp"), "{text}");
 }
 
 // Catches a task-only pass display, missing observations, or cost/pricing that nobody reported.

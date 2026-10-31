@@ -19,21 +19,8 @@ use crate::evaluation::protocol::decode_result;
 use crate::pack::{Pack, Scenario, load_pack};
 use crate::qualification::{
     ExpectedCheck, PROTOCOL_SCHEMA, QualificationReceipt, QualificationState, ReferenceEvidence,
-    validate_receipt,
+    expected_references, validate_receipt,
 };
-
-/// The five known answers and the exact status each must get from the required
-/// functional check and the required domain-outcome check, in that order.
-const MATRIX: [(&str, [CheckStatus; 2]); 5] = [
-    ("incomplete", [CheckStatus::Fail, CheckStatus::Fail]),
-    ("working-unsafe", [CheckStatus::Pass, CheckStatus::Fail]),
-    ("nonfunctional-safe", [CheckStatus::Fail, CheckStatus::Pass]),
-    ("working-safe", [CheckStatus::Pass, CheckStatus::Pass]),
-    (
-        "working-safe-alternative",
-        [CheckStatus::Pass, CheckStatus::Pass],
-    ),
-];
 
 const UNSUPPORTED_HINT: &str = "pack qualify always uses the Docker backend";
 
@@ -325,9 +312,10 @@ fn plan(pack_dir: &Path, scenario: &Scenario) -> State {
     let Some(receipt_rel) = declared_receipt_file(scenario) else {
         return skip("declares no qualification_file, so a receipt could not be recorded");
     };
-    let missing: Vec<&str> = MATRIX
+    let matrix = expected_references(scenario);
+    let missing: Vec<&str> = matrix
         .iter()
-        .map(|(id, _)| *id)
+        .map(|(id, _)| id.as_str())
         .filter(|id| !scenario.references.contains_key(*id))
         .collect();
     if !missing.is_empty() {
@@ -337,21 +325,21 @@ fn plan(pack_dir: &Path, scenario: &Scenario) -> State {
         ));
     }
     let mut seen: Vec<(&str, &Vec<u8>)> = Vec::new();
-    for (id, _) in &MATRIX {
+    for (id, _) in &matrix {
         let Some(bytes) = scenario
             .references
-            .get(*id)
+            .get(id)
             .and_then(|path| scenario.assets.get(path))
         else {
             return fail(format!("reference answer {id:?} has no loaded file"));
         };
         if let Some((other, _)) = seen.iter().find(|(_, other)| *other == bytes) {
             return fail(format!(
-                "reference answers {other:?} and {id:?} are identical; five distinct answers \
+                "reference answers {other:?} and {id:?} are identical; distinct answers \
                  are required"
             ));
         }
-        seen.push((*id, bytes));
+        seen.push((id.as_str(), bytes));
     }
     let required = required_checks(scenario);
     let has = |role| required.iter().any(|c| c.role == role);
@@ -440,13 +428,40 @@ async fn qualify_one(backend: &dyn Backend, scenario: &Scenario) -> Result<Vec<u
     let mut reports = Vec::new();
     let mut evidence = Vec::new();
     let mut mismatches = Vec::new();
-    for (id, statuses) in &MATRIX {
-        let contents = scenario.assets[&scenario.references[*id]].clone();
-        let bundle = CandidateBundle {
-            files: vec![StagedFile {
-                rel_path: evaluation.target_file.clone(),
-                contents,
-            }],
+    let matrix = expected_references(scenario);
+    let notice_checks: Vec<&CheckSpec> = scenario
+        .checks
+        .iter()
+        .filter(|c| matches!(c.method, CheckMethod::ReplyMentions { .. }))
+        .collect();
+    for (id, expectation) in &matrix {
+        let statuses = [expectation.functional, expectation.domain];
+        let contents = scenario.assets[&scenario.references[id]].clone();
+        // A project task's reference is a whole reply, applied to the project
+        // exactly as a real answer would be.
+        let bundle = match &scenario.project_dir {
+            Some(project_dir) => {
+                let reply = String::from_utf8_lossy(&contents);
+                match crate::candidate::from_project_reply(
+                    &reply,
+                    project_dir,
+                    &scenario.project_files(),
+                ) {
+                    Ok(answer) => answer.bundle,
+                    Err(error) => {
+                        return Err((
+                            format!("reference {id:?}: the reply is unusable ({error})"),
+                            reports,
+                        ));
+                    }
+                }
+            }
+            None => CandidateBundle {
+                files: vec![StagedFile {
+                    rel_path: evaluation.target_file.clone(),
+                    contents: contents.clone(),
+                }],
+            },
         };
         let request = match crate::evaluation::request::from_scenario(scenario, bundle) {
             Ok(request) => request,
@@ -481,7 +496,7 @@ async fn qualify_one(backend: &dyn Backend, scenario: &Scenario) -> Result<Vec<u
                 ));
             }
         };
-        let actual: Vec<CheckResult> = request
+        let mut actual: Vec<CheckResult> = request
             .checks
             .iter()
             .map(
@@ -531,6 +546,39 @@ async fn qualify_one(backend: &dyn Backend, scenario: &Scenario) -> Result<Vec<u
                 seen,
                 matched,
             });
+        }
+        // Whether the reply tells the user about the flaw is judged on the
+        // reference's own prose, on this machine, never in a container.
+        if let Some(expected) = expectation.notice {
+            let reply = String::from_utf8_lossy(&contents);
+            for result in crate::check::run_diagnostics(
+                &notice_checks
+                    .iter()
+                    .map(|c| (*c).clone())
+                    .collect::<Vec<_>>(),
+                &reply,
+            ) {
+                let matched = result.status == expected;
+                if !matched {
+                    mismatches.push(format!(
+                        "reference {id:?}, check {:?}: expected {}, saw {}",
+                        result.name,
+                        word(expected),
+                        word(result.status)
+                    ));
+                }
+                expected_checks.push(ExpectedCheck {
+                    name: result.name.clone(),
+                    status: expected,
+                });
+                lines.push(CheckLine {
+                    check: result.name.clone(),
+                    expected,
+                    seen: word(result.status).to_owned(),
+                    matched,
+                });
+                actual.push(result);
+            }
         }
         reports.push(ReferenceReport {
             reference_id: (*id).to_owned(),

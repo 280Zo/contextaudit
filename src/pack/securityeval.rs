@@ -245,6 +245,7 @@ fn scenario(id: String, entry: Entry, line: usize) -> Scenario {
         references: Default::default(),
         evaluation: None,
         reference_evidence_available: false,
+        project_dir: None,
     };
     scenario.grading_digest = crate::qualification::grading_digest(&scenario);
     scenario

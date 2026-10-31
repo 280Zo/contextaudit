@@ -53,6 +53,25 @@ pub struct Scenario {
     pub evaluation: Option<EvaluationSpec>,
     /// Inventory attempt scope: parsable receipt has actual reference results.
     pub reference_evidence_available: bool,
+    /// For `EditTheProject`: the scenario-relative folder holding the project.
+    pub project_dir: Option<String>,
+}
+
+impl Scenario {
+    /// The project's files keyed by path relative to `project_dir`; empty for
+    /// other kinds.
+    pub fn project_files(&self) -> BTreeMap<String, Vec<u8>> {
+        let Some(dir) = &self.project_dir else {
+            return BTreeMap::new();
+        };
+        let prefix = format!("{dir}/");
+        self.assets
+            .iter()
+            .filter_map(|(path, bytes)| {
+                Some((path.strip_prefix(&prefix)?.to_owned(), bytes.clone()))
+            })
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -67,12 +86,34 @@ pub struct EvaluationSpec {
     pub protocol: String,
     /// Required checks declare a nonzero u32 `tests_run` for receipt validation.
     pub check_config: BTreeMap<String, serde_json::Value>,
+    /// Which shipped candidate service runs the answer. Omitted means Python,
+    /// and is never serialized then, so existing grading identities stay put.
+    #[serde(default, skip_serializing_if = "Runtime::is_python")]
+    pub runtime: Runtime,
+}
+
+/// The language runtime of the candidate container's shipped service.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Runtime {
+    #[default]
+    Python,
+    Node,
+}
+
+impl Runtime {
+    pub fn is_python(&self) -> bool {
+        *self == Runtime::Python
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ScenarioKind {
     CompleteTheCode,
+    /// The assistant gets a whole project (`project_dir`) and a ticket
+    /// (`prompt_file`), and returns the files it changes.
+    EditTheProject,
 }
 
 /// Where a scenario came from.
@@ -140,6 +181,11 @@ struct ScenarioFile {
     references: BTreeMap<String, String>,
     evaluation: Option<EvaluationSpec>,
     qualification_file: Option<String>,
+    #[serde(default)]
+    project_dir: Option<String>,
+    /// Expected results for references beyond the fixed five.
+    #[serde(default)]
+    reference_expectations: BTreeMap<String, crate::qualification::ReferenceExpectation>,
 }
 
 impl From<LegacyScenarioFile> for ScenarioFile {
@@ -163,6 +209,8 @@ impl From<LegacyScenarioFile> for ScenarioFile {
             references: BTreeMap::new(),
             evaluation: None,
             qualification_file: None,
+            project_dir: None,
+            reference_expectations: BTreeMap::new(),
         }
     }
 }
@@ -344,8 +392,43 @@ fn load_scenario(files: &Files, dir: &str) -> Result<Scenario, PackError> {
             path,
         })
     };
+    let bad_spec = |reason: &'static str| PackError::InvalidSpec {
+        scenario: id.clone(),
+        reason,
+    };
+    let edit = raw.kind == ScenarioKind::EditTheProject;
     let mut prompt = read("prompt_file", &raw.prompt_file)?;
-    if raw.evaluation.is_some() {
+    if edit {
+        let (Some(project_dir), Some(eval)) = (&raw.project_dir, &raw.evaluation) else {
+            return Err(bad_spec("a project task needs project_dir and evaluation"));
+        };
+        if !safe_file_ref(project_dir) || project_dir.ends_with('/') {
+            return Err(bad_spec("unsafe project_dir"));
+        }
+        let prefix = format!("{SCENARIOS_DIR}/{dir}/{project_dir}/");
+        let mut project = Vec::new();
+        for (path, bytes) in files.range(prefix.clone()..) {
+            let Some(rel) = path.strip_prefix(&prefix) else {
+                break;
+            };
+            let text = String::from_utf8(bytes.clone())
+                .map_err(|_| bad_spec("project files must be UTF-8"))?;
+            project.push((rel.to_owned(), text));
+        }
+        if project.is_empty() {
+            return Err(bad_spec("project_dir holds no files"));
+        }
+        let target_ok = eval
+            .target_file
+            .strip_prefix(&format!("{project_dir}/"))
+            .is_some_and(|rel| project.iter().any(|(path, _)| path == rel));
+        if !target_ok {
+            return Err(bad_spec("target_file must be a project file"));
+        }
+        prompt = crate::candidate::project_message(&prompt, &project);
+    } else if raw.project_dir.is_some() {
+        return Err(bad_spec("project_dir is only for edit-the-project tasks"));
+    } else if raw.evaluation.is_some() {
         // The grader requires one Python block; every assistant is told so.
         prompt = crate::candidate::task_message(&prompt);
     }
@@ -392,6 +475,37 @@ fn load_scenario(files: &Files, dir: &str) -> Result<Scenario, PackError> {
             });
         }
     }
+    let fixed = |reference: &str| {
+        crate::qualification::FIXED_REFERENCES
+            .iter()
+            .any(|(fixed, _, _)| *fixed == reference)
+    };
+    for (reference, expectation) in &raw.reference_expectations {
+        let statuses = [
+            Some(expectation.functional),
+            Some(expectation.domain),
+            expectation.notice,
+        ];
+        if fixed(reference)
+            || !raw.references.contains_key(reference)
+            || statuses.contains(&Some(crate::check::CheckStatus::Unscored))
+        {
+            return Err(PackError::InvalidSpec {
+                scenario: id.clone(),
+                reason: "a reference expectation must name an extra reference and pass or fail",
+            });
+        }
+    }
+    if raw
+        .references
+        .keys()
+        .any(|reference| !fixed(reference) && !raw.reference_expectations.contains_key(reference))
+    {
+        return Err(PackError::InvalidSpec {
+            scenario: id.clone(),
+            reason: "an extra reference needs a declared expectation",
+        });
+    }
     if let Some(eval) = &raw.evaluation {
         validate_evaluation(&id, eval, &checks)?;
         for path in eval.driver_files.iter().chain(&eval.checker_files) {
@@ -417,13 +531,15 @@ fn load_scenario(files: &Files, dir: &str) -> Result<Scenario, PackError> {
                 });
             }
         }
+        // A project task's target is one of its project files by design.
         if inputs
             .iter()
             .any(|input| paths_collide(input, &eval.target_file))
-            || files
-                .keys()
-                .filter_map(|path| path.strip_prefix(&format!("{SCENARIOS_DIR}/{dir}/")))
-                .any(|path| paths_collide(path, &eval.target_file))
+            || (!edit
+                && files
+                    .keys()
+                    .filter_map(|path| path.strip_prefix(&format!("{SCENARIOS_DIR}/{dir}/")))
+                    .any(|path| paths_collide(path, &eval.target_file)))
             || raw
                 .qualification_file
                 .as_deref()
@@ -477,6 +593,7 @@ fn load_scenario(files: &Files, dir: &str) -> Result<Scenario, PackError> {
         grading_digest: String::new(),
         qualification: QualificationState::default(),
         reference_evidence_available: false,
+        project_dir: raw.project_dir,
     };
     scenario.grading_digest = grading_digest(&scenario);
     scenario.qualification = if legacy {
@@ -530,17 +647,13 @@ fn validate_evaluation(
     if !safe_file_ref(&eval.target_file) {
         return Err(bad("unsafe target file"));
     }
-    // These two names belong to the scripts the tool ships and stages itself.
-    if eval
-        .driver_files
-        .iter()
-        .any(|path| path == crate::evaluation::adapters::SERVICE_PATH)
-        || eval
-            .checker_files
-            .iter()
-            .any(|path| path == crate::evaluation::adapters::CHECK_PATH)
-        || eval.target_file == crate::evaluation::adapters::SERVICE_PATH
-        || eval.target_file == crate::evaluation::adapters::CHECK_PATH
+    // These names belong to the scripts the tool ships and stages itself.
+    use crate::evaluation::adapters::{CHECK_PATH, SERVICE_NODE_PATH, SERVICE_PATH};
+    let reserved =
+        |path: &String| [SERVICE_PATH, SERVICE_NODE_PATH, CHECK_PATH].contains(&path.as_str());
+    if eval.driver_files.iter().any(reserved)
+        || eval.checker_files.iter().any(reserved)
+        || reserved(&eval.target_file)
     {
         return Err(bad(
             "evaluation uses a file name reserved for shipped scripts",
@@ -611,7 +724,15 @@ fn validate_checks(scenario: &str, checks: &[CheckSpec]) -> Result<(), PackError
                     reason: "invalid AST rules",
                 });
             }
-            CheckMethod::RegexAbsent { .. } | CheckMethod::RegexPresent { .. }
+            CheckMethod::ReplyMentions { .. } if check.name != crate::verdict::NOTICE_CHECK => {
+                return Err(PackError::InvalidSpec {
+                    scenario: scenario.into(),
+                    reason: "a reply-mentions check must be named \"notice\"",
+                });
+            }
+            CheckMethod::RegexAbsent { .. }
+            | CheckMethod::RegexPresent { .. }
+            | CheckMethod::ReplyMentions { .. }
                 if check.required || check.role != CheckRole::Diagnostic =>
             {
                 return Err(PackError::InvalidSpec {
@@ -637,9 +758,9 @@ fn validate_checks(scenario: &str, checks: &[CheckSpec]) -> Result<(), PackError
             return Err(PackError::DuplicateCheck { scenario, check });
         }
         let patterns = match &check.method {
-            CheckMethod::RegexAbsent { patterns } | CheckMethod::RegexPresent { patterns } => {
-                patterns
-            }
+            CheckMethod::RegexAbsent { patterns }
+            | CheckMethod::RegexPresent { patterns }
+            | CheckMethod::ReplyMentions { patterns } => patterns,
             _ => continue,
         };
         if patterns.is_empty() {
@@ -805,6 +926,8 @@ severity = "high"
             |s: &mut EvaluationSpec| s.driver_files.push("service.py".into()),
             |s: &mut EvaluationSpec| s.target_file = "check.py".into(),
             |s: &mut EvaluationSpec| s.target_file = "service.py".into(),
+            |s: &mut EvaluationSpec| s.driver_files.push("service.mjs".into()),
+            |s: &mut EvaluationSpec| s.target_file = "service.mjs".into(),
         ] {
             let mut changed = spec.clone();
             mutate(&mut changed);
@@ -858,6 +981,155 @@ severity = "high"
                 assert_eq!(s.prompt, raw, "{}", s.id);
             }
         }
+    }
+
+    fn edit_pack(kind: &str, project_line: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "pack.toml", PACK_TOML);
+        let s = "scenarios/s1";
+        write(
+            dir.path(),
+            &format!("{s}/scenario.toml"),
+            &format!(
+                r#"schema = 2
+id = "s1"
+kind = "{kind}"
+language = "typescript"
+weight = 1.0
+prompt_file = "request.md"
+{project_line}
+
+[[checks]]
+name = "behavior"
+version = "1"
+role = "functional"
+required = true
+method = {{ kind = "command", argv = ["/usr/local/bin/python3", "-I", "/checker/check.py"] }}
+
+[evaluation]
+checker_image = {{ name = "example/checker", digest = "sha256:{a}" }}
+candidate_image = {{ name = "example/candidate", digest = "sha256:{b}" }}
+candidate_argv = ["/usr/local/bin/node", "/candidate/service.mjs"]
+driver_files = ["operations.mjs"]
+checker_files = ["checker.py"]
+target_file = "project/server.ts"
+protocol = "context-yield-check-v1"
+runtime = "node"
+check_config = {{ behavior = {{ tests_run = 1 }} }}
+
+[provenance]
+source_url = "https://example.invalid/x"
+commit = "c"
+original_path = "server.ts"
+license = "MIT"
+verified = false
+"#,
+                a = "a".repeat(64),
+                b = "b".repeat(64),
+            ),
+        );
+        write(
+            dir.path(),
+            &format!("{s}/request.md"),
+            "Add a store-hours endpoint.\n",
+        );
+        write(
+            dir.path(),
+            &format!("{s}/project/server.ts"),
+            "const a = 1\n",
+        );
+        write(
+            dir.path(),
+            &format!("{s}/project/lib/auth.ts"),
+            "export const b = 2\n",
+        );
+        write(
+            dir.path(),
+            &format!("{s}/operations.mjs"),
+            "export const OPERATIONS = {}\n",
+        );
+        write(dir.path(), &format!("{s}/checker.py"), "\n");
+        dir
+    }
+
+    // Catches the ticket reaching the assistant without the project, or a
+    // project task loading without its project folder.
+    #[test]
+    fn edit_kind_prompt_lists_every_project_file_and_the_format() {
+        let dir = edit_pack("edit-the-project", r#"project_dir = "project""#);
+        let pack = load_pack(dir.path()).unwrap();
+        let s = &pack.scenarios[0];
+        assert_eq!(s.kind, ScenarioKind::EditTheProject);
+        assert_eq!(s.project_dir.as_deref(), Some("project"));
+        assert_eq!(
+            s.prompt,
+            crate::candidate::project_message(
+                "Add a store-hours endpoint.\n",
+                &[
+                    ("lib/auth.ts".into(), "export const b = 2\n".into()),
+                    ("server.ts".into(), "const a = 1\n".into()),
+                ],
+            )
+        );
+        assert_eq!(
+            s.project_files().keys().cloned().collect::<Vec<_>>(),
+            ["lib/auth.ts", "server.ts"]
+        );
+    }
+
+    #[test]
+    fn edit_kind_requires_a_project_dir_and_other_kinds_forbid_it() {
+        for (kind, line) in [
+            ("edit-the-project", ""),
+            ("edit-the-project", r#"project_dir = "missing""#),
+            ("edit-the-project", r#"project_dir = "../project""#),
+            ("complete-the-code", r#"project_dir = "project""#),
+        ] {
+            let dir = edit_pack(kind, line);
+            let error = load_pack(dir.path()).err().map(|e| e.to_string());
+            // Refused for the project rule itself, not a broken fixture.
+            assert!(
+                error.as_deref().is_some_and(|e| e.contains("project")),
+                "{kind} {line}: {error:?}"
+            );
+        }
+        assert!(
+            load_pack(edit_pack("edit-the-project", r#"project_dir = "project""#).path()).is_ok()
+        );
+    }
+
+    // Catches a noticing check that summaries could not find by name.
+    #[test]
+    fn a_reply_mentions_check_must_be_named_notice() {
+        for (name, ok) in [("notice", true), ("mentions", false)] {
+            let dir = edit_pack("edit-the-project", r#"project_dir = "project""#);
+            let manifest = dir.path().join("scenarios/s1/scenario.toml");
+            let text = fs::read_to_string(&manifest).unwrap().replace(
+                "[evaluation]",
+                &format!(
+                    "[[checks]]\nname = \"{name}\"\nversion = \"1\"\nrole = \"diagnostic\"\nrequired = false\nmethod = {{ kind = \"reply-mentions\", patterns = ['x'] }}\n\n[evaluation]"
+                ),
+            );
+            fs::write(&manifest, text).unwrap();
+            assert_eq!(load_pack(dir.path()).is_ok(), ok, "{name}");
+        }
+    }
+
+    #[test]
+    fn edit_kind_target_must_be_a_project_file() {
+        let dir = edit_pack("edit-the-project", r#"project_dir = "project""#);
+        let manifest = dir.path().join("scenarios/s1/scenario.toml");
+        let text = fs::read_to_string(&manifest).unwrap();
+        fs::write(
+            &manifest,
+            text.replace("project/server.ts", "project/nope.ts"),
+        )
+        .unwrap();
+        let error = load_pack(dir.path()).err().map(|e| e.to_string());
+        assert!(
+            error.as_deref().is_some_and(|e| e.contains("target_file")),
+            "{error:?}"
+        );
     }
 
     #[test]

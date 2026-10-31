@@ -86,10 +86,38 @@ fn shipped_scripts_must_be_exactly_the_embedded_ones_and_never_declared_by_a_sce
     assert!(prepare_request(&declared).is_err());
 }
 
+// Catches a Node task getting the Python service (or a forged Node one), and a
+// Python task getting the Node one.
+#[test]
+fn each_runtime_requires_exactly_its_own_shipped_service() {
+    use crate::evaluation::adapters::{SERVICE_NODE, SERVICE_NODE_PATH};
+    use crate::pack::Runtime;
+    let node = || {
+        let mut node = request();
+        node.evaluation.runtime = Runtime::Node;
+        node.driver_files[1] = StagedFile {
+            rel_path: SERVICE_NODE_PATH.into(),
+            contents: SERVICE_NODE.as_bytes().to_vec(),
+        };
+        node
+    };
+    assert!(prepare_request(&node()).is_ok());
+    let mut forged = node();
+    forged.driver_files[1].contents.push(b' ');
+    assert!(prepare_request(&forged).is_err());
+    let mut python_service = request();
+    python_service.evaluation.runtime = Runtime::Node;
+    assert!(prepare_request(&python_service).is_err());
+    let mut node_service_in_python = node();
+    node_service_in_python.evaluation.runtime = Runtime::Python;
+    assert!(prepare_request(&node_service_in_python).is_err());
+}
+
 #[derive(Default)]
 struct ScriptedDaemon {
     calls: Mutex<Vec<String>>,
     uploads: Mutex<Vec<(String, Vec<u8>)>>,
+    flavors: Mutex<Vec<(String, TarFlavor)>>,
     bodies: Mutex<Vec<ContainerCreateBody>>,
     stop: AtomicBool,
     stop_at: Option<&'static str>,
@@ -145,9 +173,15 @@ impl EvaluationDaemon for ScriptedDaemon {
     async fn start(&self, id: &str) -> Result<(), BackendError> {
         self.call(&format!("start:{id}"))
     }
-    async fn upload(&self, id: &str, bytes: Vec<u8>) -> Result<(), BackendError> {
+    async fn upload(
+        &self,
+        id: &str,
+        bytes: Vec<u8>,
+        flavor: TarFlavor,
+    ) -> Result<(), BackendError> {
         self.call(&format!("upload:{id}"))?;
         lock(&self.uploads).push((id.into(), bytes));
+        lock(&self.flavors).push((id.into(), flavor));
         Ok(())
     }
     async fn service(&self, _: &str, _: &[String]) -> Result<(), BackendError> {
@@ -274,6 +308,70 @@ async fn pair_stages_only_the_declared_bytes_in_each_environment() {
         &calls[calls.len() - 3..],
         ["remove:checker-id", "remove:candidate-id", "remove:network"]
     );
+}
+
+// Catches GNU-only tar options reaching a BusyBox image (Alpine Node), where
+// every upload fails, and any change to the options Python images get.
+#[test]
+fn each_tar_flavor_uses_only_options_its_tar_knows() {
+    assert_eq!(
+        extract_argv(TarFlavor::Gnu),
+        [
+            "tar",
+            "-x",
+            "-f",
+            "-",
+            "-C",
+            "/",
+            "--no-same-owner",
+            "--no-same-permissions",
+            "--no-overwrite-dir"
+        ]
+    );
+    assert_eq!(
+        extract_argv(TarFlavor::Portable),
+        [
+            "tar",
+            "-x",
+            "-f",
+            "-",
+            "-C",
+            "/",
+            "-o",
+            "--no-same-permissions"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn node_candidates_get_portable_extraction_and_everything_else_gnu() {
+    for (runtime, candidate_flavor) in [
+        (crate::pack::Runtime::Python, TarFlavor::Gnu),
+        (crate::pack::Runtime::Node, TarFlavor::Portable),
+    ] {
+        let mut request = request();
+        if runtime == crate::pack::Runtime::Node {
+            request.evaluation.runtime = runtime;
+            request.driver_files[1] = StagedFile {
+                rel_path: crate::evaluation::adapters::SERVICE_NODE_PATH.into(),
+                contents: crate::evaluation::adapters::SERVICE_NODE
+                    .as_bytes()
+                    .to_vec(),
+            };
+        }
+        let input = prepare_request(&request).unwrap();
+        let daemon = ScriptedDaemon::default();
+        let attempt = run_pair(&daemon, "run", &input, 0, &|| false, Instant::now()).await;
+        assert!(attempt.result.is_ok());
+        assert_eq!(
+            *lock(&daemon.flavors),
+            [
+                ("candidate-id".to_owned(), candidate_flavor),
+                ("checker-id".to_owned(), TarFlavor::Gnu)
+            ],
+            "{runtime:?}"
+        );
+    }
 }
 
 #[tokio::test]

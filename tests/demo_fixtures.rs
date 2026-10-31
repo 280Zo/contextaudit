@@ -145,6 +145,9 @@ fn all_cases_compute_expected_states() {
                 assert_eq!(r.model.as_deref(), Some("demo-scripted-model"));
                 assert_eq!(r.scenario_id, "demo-label-sort");
                 let expected_outcome = match (case, r.variant) {
+                    (DemoCase::Improvement, Variant::Baseline) if r.trial_index % 2 == 1 => {
+                        Outcome::Fail
+                    }
                     (DemoCase::Regression, Variant::Candidate) => Outcome::Fail,
                     (DemoCase::CheckerError, Variant::Candidate) => Outcome::Error,
                     (DemoCase::Contamination, Variant::Candidate) => Outcome::Contaminated,
@@ -399,7 +402,12 @@ fn reducer_calculates_from_records_and_preserves_missing_usage() {
         state.apply(&input).unwrap();
     }
     let summary = state.summary().unwrap();
-    assert_eq!(summary.overall, Verdict::Review);
+    // The better pass rate is computed from the records; usage stays absent.
+    assert_eq!(summary.overall, Verdict::Pass);
+    assert_eq!(
+        summary.pairs[0].candidate_vs_baseline.measures[&MeasureId::PassRate].change,
+        Change::Better
+    );
     for id in [
         MeasureId::InputTokens,
         MeasureId::OutputTokens,

@@ -44,7 +44,7 @@ pub(crate) fn from_scenario(
     )?;
     let driver_files = stage(
         &evaluation.driver_files,
-        (adapters::SERVICE_PATH, adapters::SERVICE_PY),
+        adapters::service(evaluation.runtime),
     )?;
     let checks = scenario
         .checks
@@ -156,12 +156,28 @@ pub(crate) fn prepare_request(request: &EvaluationRequest) -> Result<Prepared, B
     }
     // The tool's own scripts are always staged and are never declared by a
     // scenario; their bytes must be exactly the embedded, fingerprinted ones.
+    // The candidate side gets exactly the service of the declared runtime.
+    let (service_path, service_bytes) = adapters::service(request.evaluation.runtime);
+    let all_reserved = [
+        adapters::SERVICE_PATH,
+        adapters::SERVICE_NODE_PATH,
+        adapters::CHECK_PATH,
+    ];
+    if request
+        .evaluation
+        .driver_files
+        .iter()
+        .chain(&request.evaluation.checker_files)
+        .any(|path| all_reserved.contains(&path.as_str()))
+    {
+        return Err(invalid("scenario declares a reserved file name"));
+    }
     for (files, declared, reserved, embedded) in [
         (
             &request.driver_files,
             &request.evaluation.driver_files,
-            adapters::SERVICE_PATH,
-            adapters::SERVICE_PY,
+            service_path,
+            service_bytes,
         ),
         (
             &request.checker_files,

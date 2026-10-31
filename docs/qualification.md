@@ -61,6 +61,19 @@ It does **not** show who wrote the pack, and it does not show that any code is
 secure. Anyone who can edit a pack can also write a receipt by hand; the tool
 trusts a receipt only because it matches the pack's current contents.
 
+## Qualified is not the same as useful
+
+A receipt shows the checks work. It does not show a task is hard enough to
+tell context files apart: if every variant passes, a task cannot show a
+difference. The run report says so ("could not show a difference"), and a run
+where no task could show one is never reported as `PASS`.
+
+`packs/unannounced-security` holds busy feature tasks whose prompts never
+name the risk, calibrated against Claude Code with no context file. See its
+`README.md` for the prompt rules and the calibration steps. An easier first
+batch that Claude Code passed almost every time is kept in
+`packs/unannounced-basic`.
+
 ## Known gaps (planned work, not yet done)
 
 - **Should-fail answers are not run yet.** Each starter task ships a

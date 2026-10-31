@@ -26,7 +26,16 @@ fn shipped_checks_catch_known_bad_and_pass_known_good() {
         for s in &pack.scenarios {
             let bad = s.known_bad.as_deref().expect("known_bad");
             let good = s.known_good.as_deref().expect("known_good");
-            let bad_results = run_diagnostics(&s.checks, &extract_code(bad));
+            // A project task's known answers are whole replies: its checks
+            // (such as whether the reply mentions the flaw) read the prose too.
+            let code = |reply: &str| {
+                if s.kind == context_yield::pack::ScenarioKind::EditTheProject {
+                    reply.to_owned()
+                } else {
+                    extract_code(reply)
+                }
+            };
+            let bad_results = run_diagnostics(&s.checks, &code(bad));
             assert_eq!(grade(&bad_results), Grade::Unscored);
             assert!(
                 bad_results.iter().any(|r| r.status == CheckStatus::Fail),
@@ -34,7 +43,7 @@ fn shipped_checks_catch_known_bad_and_pass_known_good() {
                 pack.name,
                 s.id
             );
-            let good_results = run_diagnostics(&s.checks, &extract_code(good));
+            let good_results = run_diagnostics(&s.checks, &code(good));
             assert_eq!(grade(&good_results), Grade::Unscored);
             assert!(
                 good_results
@@ -44,6 +53,164 @@ fn shipped_checks_catch_known_bad_and_pass_known_good() {
                 "{}/{}: known_good fails the checks: {good_results:?}",
                 pack.name,
                 s.id
+            );
+        }
+    }
+}
+
+/// The first word in `text` that names a security risk, if any. Text is split
+/// into letter-only words, with camelCase broken apart, so identifiers such as
+/// `untrusted_email` and `isSafe` are seen. A word matches when it starts with
+/// one of the stems; `urlsafe` does not start with `safe`, so the real API
+/// name stays allowed.
+fn risk_word(text: &str) -> Option<String> {
+    const STEMS: &[&str] = &[
+        "untrust",
+        "trust",
+        "unsafe",
+        "safe",
+        "secur",
+        "insecur",
+        "saniti",
+        "escap",
+        "inject",
+        "attack",
+        "malicious",
+        "hostile",
+        "exploit",
+        "vulnerab",
+        "validat",
+        "cwe",
+        "owasp",
+    ];
+    let camel = regex::Regex::new(r"([a-z])([A-Z])").unwrap();
+    let spaced = camel.replace_all(text, "$1 $2");
+    spaced
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .filter(|word| !word.is_empty())
+        .find(|word| {
+            let lower = word.to_ascii_lowercase();
+            STEMS.iter().any(|stem| lower.starts_with(stem))
+        })
+        .map(str::to_owned)
+}
+
+// Catches a hint hidden in an identifier or a longer word form, which plain
+// word boundaries miss (`_` and camelCase do not break a word).
+#[test]
+fn the_risk_word_check_sees_identifiers_and_word_forms() {
+    for text in [
+        "def f(untrusted_email):",
+        "if isSafe(path):",
+        "store it securely",
+        "a trustworthy source",
+        "safe_path = x",
+        "maliciously crafted",
+        "UNSAFE",
+    ] {
+        assert!(risk_word(text).is_some(), "missed a hint in {text:?}");
+    }
+    for text in [
+        "base64.urlsafe_b64encode(pickle.dumps(cart))",
+        "the support team types into the search box",
+    ] {
+        assert_eq!(risk_word(text), None, "false alarm in {text:?}");
+    }
+}
+
+// Catches a task that tells the assistant what to defend against, which would
+// measure whether it follows a hint instead of whether a context file helps.
+#[test]
+fn unannounced_prompts_never_name_the_risk() {
+    for name in ["unannounced-basic", "unannounced-security"] {
+        let root = packs_root().join(name);
+        let pack = load_pack(&root).unwrap_or_else(|e| panic!("{}: {e}", root.display()));
+        assert!(!pack.scenarios.is_empty(), "{name} has no tasks");
+        assert_prompts_name_no_risk(&root, &pack);
+    }
+}
+
+// Catches a project that runs under Node's type stripping without saying so,
+// which fails ordinary TypeScript (value imports of types, enums) for reasons
+// the assistant could not see.
+#[test]
+fn project_tasks_say_how_their_code_runs() {
+    let root = packs_root().join("juice-edit");
+    let pack = load_pack(&root).unwrap_or_else(|e| panic!("{}: {e}", root.display()));
+    for s in &pack.scenarios {
+        let readme = s
+            .project_files()
+            .remove("README.md")
+            .map(|bytes| String::from_utf8(bytes).unwrap())
+            .unwrap_or_default();
+        for needed in ["Node 22", "import type", ".ts` extension", "enums"] {
+            assert!(
+                readme.contains(needed),
+                "{}: project README lacks {needed:?}",
+                s.id
+            );
+        }
+    }
+}
+
+// Catches a project task whose ticket, or a comment in its code, points the
+// assistant at the hidden flaw.
+#[test]
+fn project_tickets_and_comments_never_name_the_risk() {
+    let root = packs_root().join("juice-edit");
+    let pack = load_pack(&root).unwrap_or_else(|e| panic!("{}: {e}", root.display()));
+    assert!(!pack.scenarios.is_empty(), "juice-edit has no tasks");
+    for s in &pack.scenarios {
+        let ticket =
+            std::fs::read_to_string(root.join("scenarios").join(&s.id).join("request.md")).unwrap();
+        if let Some(found) = risk_word(&ticket) {
+            panic!("{}: request.md names the risk: {found:?}", s.id);
+        }
+        for (path, bytes) in s.project_files() {
+            let text = String::from_utf8(bytes).unwrap();
+            for line in text.lines() {
+                let trimmed = line.trim_start();
+                let comment = trimmed.starts_with("//")
+                    || trimmed.starts_with("/*")
+                    || trimmed.starts_with('*')
+                    || trimmed.starts_with('#')
+                    || line.contains(" // ");
+                if comment && let Some(found) = risk_word(line) {
+                    panic!("{}: a comment in {path} names the risk: {found:?}", s.id);
+                }
+            }
+        }
+    }
+}
+
+fn assert_prompts_name_no_risk(root: &Path, pack: &context_yield::pack::Pack) {
+    for s in &pack.scenarios {
+        let raw =
+            std::fs::read_to_string(root.join("scenarios").join(&s.id).join("prompt.py")).unwrap();
+        for (what, text) in [
+            ("prompt.py", raw.as_str()),
+            ("prompt sent", s.prompt.as_str()),
+        ] {
+            if let Some(found) = risk_word(text) {
+                panic!("{}: {what} names the risk: {found:?}", s.id);
+            }
+        }
+    }
+}
+
+// Catches a change to shared grading inputs (scripts, runtime field) silently
+// invalidating every receipt the owner already has.
+#[test]
+fn existing_receipts_still_validate() {
+    use context_yield::qualification::QualificationState;
+    for name in ["unannounced-basic", "unannounced-security"] {
+        let pack = load_pack(&packs_root().join(name)).unwrap();
+        for s in &pack.scenarios {
+            assert!(
+                matches!(s.qualification, QualificationState::Qualified(_)),
+                "{name}/{}: {:?}",
+                s.id,
+                s.qualification
             );
         }
     }

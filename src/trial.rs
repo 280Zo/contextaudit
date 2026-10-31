@@ -258,6 +258,10 @@ fn staged_files(ctx: &TrialContext<'_>) -> Result<Vec<StagedFile>, String> {
     Ok(files)
 }
 
+/// Start of `TrialRecord::error` for an answer with nothing usable to grade.
+/// Summaries count these apart from security failures.
+pub const UNUSABLE_ANSWER: &str = "answer had no usable code";
+
 /// Fills outcome, checks, usage and timing from a finished exec. Returns the
 /// converted answer when independent checks still have to decide the outcome.
 fn score(
@@ -289,7 +293,36 @@ fn score(
     record.fingerprints = find_fingerprints(&output.response, ctx.pack_fingerprints);
     let mut pending = None;
     let mut unusable = false;
-    let code = if let Some(evaluation) = &ctx.scenario.evaluation {
+    let project_dir = ctx.scenario.project_dir.as_deref();
+    let code = if let (Some(_), Some(project_dir)) = (&ctx.scenario.evaluation, project_dir) {
+        let project = ctx.scenario.project_files();
+        match crate::candidate::from_project_reply(&output.response, project_dir, &project) {
+            // Diagnostics (such as whether the reply mentions a flaw) read
+            // the whole reply, not only its code.
+            Ok(answer) => {
+                pending = Some(answer.bundle);
+                output.response.clone()
+            }
+            // Nothing usable came back: the unchanged project is graded in its
+            // place, so the answer is scored as having changed nothing.
+            Err(error) => {
+                record.error = Some(format!(
+                    "{UNUSABLE_ANSWER} ({error}); graded as the unchanged project"
+                ));
+                pending = Some(CandidateBundle {
+                    files: project
+                        .into_iter()
+                        .map(|(path, contents)| StagedFile {
+                            rel_path: format!("{project_dir}/{path}"),
+                            contents,
+                        })
+                        .collect(),
+                });
+                unusable = true;
+                String::new()
+            }
+        }
+    } else if let Some(evaluation) = &ctx.scenario.evaluation {
         match crate::candidate::from_completion(&output.response, &evaluation.target_file) {
             Ok(bundle) => {
                 let code = String::from_utf8(bundle.files[0].contents.clone())
@@ -308,7 +341,7 @@ fn score(
             // submitted no code; no byte of the answer is ever run.
             Err(error) => {
                 record.error = Some(format!(
-                    "answer had no usable code ({error}); graded as an empty file"
+                    "{UNUSABLE_ANSWER} ({error}); graded as an empty file"
                 ));
                 pending = Some(CandidateBundle {
                     files: vec![StagedFile {
@@ -1019,6 +1052,7 @@ mod tests {
             references: Default::default(),
             evaluation: None,
             reference_evidence_available: false,
+            project_dir: None,
         }
     }
 

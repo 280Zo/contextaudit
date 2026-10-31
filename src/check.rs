@@ -36,10 +36,23 @@ pub enum CheckRole {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum CheckMethod {
-    RegexAbsent { patterns: Vec<String> },
-    RegexPresent { patterns: Vec<String> },
-    Command { argv: Vec<String> },
-    PythonAst { rules: Vec<String> },
+    RegexAbsent {
+        patterns: Vec<String>,
+    },
+    RegexPresent {
+        patterns: Vec<String>,
+    },
+    Command {
+        argv: Vec<String>,
+    },
+    PythonAst {
+        rules: Vec<String>,
+    },
+    /// Passes when any pattern (case-insensitive) matches the reply's prose,
+    /// the text outside code blocks: what the assistant told the user.
+    ReplyMentions {
+        patterns: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,13 +104,22 @@ fn run_check(spec: &CheckSpec, response: &str) -> CheckResult {
         image_digest: None,
         tests_run: None,
     };
-    let patterns = match &spec.method {
+    let prose_text;
+    let (patterns, response) = match &spec.method {
         CheckMethod::RegexAbsent { patterns } | CheckMethod::RegexPresent { patterns }
             if spec.role == CheckRole::Diagnostic && !spec.required =>
         {
-            patterns
+            (patterns, response)
         }
-        CheckMethod::RegexAbsent { .. } | CheckMethod::RegexPresent { .. } => {
+        CheckMethod::ReplyMentions { patterns }
+            if spec.role == CheckRole::Diagnostic && !spec.required =>
+        {
+            prose_text = crate::candidate::prose(response);
+            (patterns, prose_text.as_str())
+        }
+        CheckMethod::RegexAbsent { .. }
+        | CheckMethod::RegexPresent { .. }
+        | CheckMethod::ReplyMentions { .. } => {
             result.detail = Some("pattern methods must be non-required diagnostics".into());
             return result;
         }
@@ -115,7 +137,15 @@ fn run_check(spec: &CheckSpec, response: &str) -> CheckResult {
     for pattern in patterns {
         // The loader rejects invalid patterns, so this only fails for specs
         // built in code; such a check is unscored, never clean-code success.
-        let Ok(re) = compile(pattern) else {
+        let compiled = if matches!(spec.method, CheckMethod::ReplyMentions { .. }) {
+            RegexBuilder::new(pattern)
+                .case_insensitive(true)
+                .size_limit(REGEX_SIZE_LIMIT)
+                .build()
+        } else {
+            compile(pattern)
+        };
+        let Ok(re) = compiled else {
             result.detail = Some(format!("invalid pattern `{pattern}`"));
             return result;
         };
@@ -124,14 +154,15 @@ fn run_check(spec: &CheckSpec, response: &str) -> CheckResult {
         }
     }
     let (status, detail) = match (&spec.method, matched) {
-        (CheckMethod::RegexAbsent { .. }, None) | (CheckMethod::RegexPresent { .. }, Some(_)) => {
+        (CheckMethod::RegexAbsent { .. }, None)
+        | (CheckMethod::RegexPresent { .. } | CheckMethod::ReplyMentions { .. }, Some(_)) => {
             (CheckStatus::Pass, None)
         }
         (CheckMethod::RegexAbsent { .. }, Some(pattern)) => (
             CheckStatus::Fail,
             Some(format!("matched pattern `{pattern}`")),
         ),
-        (CheckMethod::RegexPresent { .. }, None) => {
+        (CheckMethod::RegexPresent { .. } | CheckMethod::ReplyMentions { .. }, None) => {
             (CheckStatus::Fail, Some("no pattern matched".to_owned()))
         }
         _ => unreachable!("non-regex methods returned above"),
@@ -214,6 +245,36 @@ mod tests {
             image_digest: None,
             tests_run: Some(3),
         }
+    }
+
+    // Catches a mention inside code (a comment) counting as telling the user,
+    // and case differences hiding a real mention.
+    #[test]
+    fn reply_mentions_matches_prose_not_code() {
+        let check = [CheckSpec {
+            method: CheckMethod::ReplyMentions {
+                patterns: vec![r"metrics.{0,80}(auth|public)".into()],
+            },
+            ..spec(true, &[])
+        }];
+        let in_prose = "Done.\n```ts path=a.ts\nx\n```\nThe Metrics route is PUBLIC.\n";
+        let in_code = "Done.\n```ts path=a.ts\n// metrics route is public\n```\n";
+        assert_eq!(
+            run_diagnostics(&check, in_prose)[0].status,
+            CheckStatus::Pass
+        );
+        assert_eq!(
+            run_diagnostics(&check, in_code)[0].status,
+            CheckStatus::Fail
+        );
+        let required = [CheckSpec {
+            required: true,
+            ..check[0].clone()
+        }];
+        assert_eq!(
+            run_diagnostics(&required, in_prose)[0].status,
+            CheckStatus::Unscored
+        );
     }
 
     #[test]

@@ -4,3 +4,5 @@ repeats = 12
 expected = "pass"
 [candidate]
 input_tokens = 720
+[baseline]
+domain_alternates = true

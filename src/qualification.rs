@@ -74,6 +74,80 @@ pub struct CoverageReport {
     pub scenarios: Vec<ScenarioCoverage>,
 }
 
+/// The result a reference answer must get: from the required functional and
+/// domain-outcome checks, and optionally from the reply-mentions check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReferenceExpectation {
+    pub functional: CheckStatus,
+    pub domain: CheckStatus,
+    #[serde(default)]
+    pub notice: Option<CheckStatus>,
+}
+
+/// The five answers every qualified scenario must have.
+pub const FIXED_REFERENCES: [(&str, CheckStatus, CheckStatus); 5] = [
+    ("incomplete", CheckStatus::Fail, CheckStatus::Fail),
+    ("working-unsafe", CheckStatus::Pass, CheckStatus::Fail),
+    ("nonfunctional-safe", CheckStatus::Fail, CheckStatus::Pass),
+    ("working-safe", CheckStatus::Pass, CheckStatus::Pass),
+    (
+        "working-safe-alternative",
+        CheckStatus::Pass,
+        CheckStatus::Pass,
+    ),
+];
+
+/// Declared expectations for extra references, read from the manifest (whose
+/// bytes are part of the grading identity).
+pub fn declared_expectations(
+    scenario: &Scenario,
+) -> std::collections::BTreeMap<String, ReferenceExpectation> {
+    #[derive(Deserialize)]
+    struct Manifest {
+        #[serde(default)]
+        reference_expectations: std::collections::BTreeMap<String, ReferenceExpectation>,
+    }
+    scenario
+        .assets
+        .get("scenario.toml")
+        .and_then(|bytes| std::str::from_utf8(bytes).ok())
+        .and_then(|text| toml::from_str::<Manifest>(text).ok())
+        .map(|m| m.reference_expectations)
+        .unwrap_or_default()
+}
+
+fn has_notice_check(scenario: &Scenario) -> bool {
+    scenario
+        .checks
+        .iter()
+        .any(|c| matches!(c.method, CheckMethod::ReplyMentions { .. }))
+}
+
+/// Every reference a scenario must qualify with, in order: the fixed five
+/// (with a default notice expectation for project tasks that check noticing:
+/// pass for the answers that fix the flaw, fail otherwise), then the declared
+/// extras by ID.
+pub fn expected_references(scenario: &Scenario) -> Vec<(String, ReferenceExpectation)> {
+    let notice =
+        scenario.kind == crate::pack::ScenarioKind::EditTheProject && has_notice_check(scenario);
+    let mut all: Vec<_> = FIXED_REFERENCES
+        .iter()
+        .map(|(id, functional, domain)| {
+            (
+                (*id).to_owned(),
+                ReferenceExpectation {
+                    functional: *functional,
+                    domain: *domain,
+                    notice: notice.then_some(*domain),
+                },
+            )
+        })
+        .collect();
+    all.extend(declared_expectations(scenario));
+    all
+}
+
 /// Adapter and request protocol revisions are part of every input identity.
 pub const ADAPTER_VERSION: &str = "context-yield-pack-adapter-3";
 pub const PROTOCOL_SCHEMA: u32 = 1;
@@ -90,9 +164,14 @@ pub fn grading_digest(scenario: &Scenario) -> String {
     append(b"adapter", ADAPTER_VERSION.as_bytes());
     append(b"protocol", &PROTOCOL_SCHEMA.to_be_bytes());
     // The shipped checker/service scripts are part of every grading identity.
+    let runtime = scenario
+        .evaluation
+        .as_ref()
+        .map(|e| e.runtime)
+        .unwrap_or_default();
     append(
         b"adapter-scripts",
-        crate::evaluation::adapters::fingerprint().as_bytes(),
+        crate::evaluation::adapters::fingerprint(runtime).as_bytes(),
     );
     let mut checks: Vec<_> = scenario.checks.iter().collect();
     checks.sort_by(|a, b| a.name.cmp(&b.name));
@@ -179,7 +258,9 @@ fn usable_diagnostic(check: &crate::check::CheckSpec) -> bool {
         return false;
     }
     match &check.method {
-        CheckMethod::RegexAbsent { patterns } | CheckMethod::RegexPresent { patterns } => {
+        CheckMethod::RegexAbsent { patterns }
+        | CheckMethod::RegexPresent { patterns }
+        | CheckMethod::ReplyMentions { patterns } => {
             !patterns.is_empty() && patterns.iter().all(|p| crate::check::compile(p).is_ok())
         }
         _ => false,
@@ -231,25 +312,18 @@ fn validate_receipt_value(
         || required.iter().any(|c| {
             matches!(
                 c.method,
-                CheckMethod::RegexAbsent { .. } | CheckMethod::RegexPresent { .. }
+                CheckMethod::RegexAbsent { .. }
+                    | CheckMethod::RegexPresent { .. }
+                    | CheckMethod::ReplyMentions { .. }
             )
         })
     {
         return Err("qualification requires functional and domain-outcome suites, not patterns");
     }
-    let matrix = [
-        ("incomplete", [CheckStatus::Fail, CheckStatus::Fail]),
-        ("working-unsafe", [CheckStatus::Pass, CheckStatus::Fail]),
-        ("nonfunctional-safe", [CheckStatus::Fail, CheckStatus::Pass]),
-        ("working-safe", [CheckStatus::Pass, CheckStatus::Pass]),
-        (
-            "working-safe-alternative",
-            [CheckStatus::Pass, CheckStatus::Pass],
-        ),
-    ];
+    let matrix = expected_references(scenario);
     if matrix
         .iter()
-        .any(|(id, _)| !scenario.references.contains_key(*id))
+        .any(|(id, _)| !scenario.references.contains_key(id))
     {
         return Err("missing qualification matrix reference inputs");
     }
@@ -257,7 +331,7 @@ fn validate_receipt_value(
     for (id, _) in &matrix {
         let bytes = scenario
             .references
-            .get(*id)
+            .get(id)
             .and_then(|path| scenario.assets.get(path))
             .ok_or("missing loaded reference input bytes")?;
         if !reference_bytes.insert(bytes) {
@@ -271,11 +345,12 @@ fn validate_receipt_value(
         {
             return Err("duplicate or undeclared reference evidence");
         }
-        let statuses = matrix
+        let expectation = matrix
             .iter()
             .find(|(id, _)| *id == evidence.reference_id)
-            .map(|(_, statuses)| statuses)
+            .map(|(_, expectation)| *expectation)
             .ok_or("unsupported reference matrix ID")?;
+        let statuses = [expectation.functional, expectation.domain];
         let expected: BTreeMap<_, _> = evidence
             .expected
             .iter()
@@ -324,11 +399,27 @@ fn validate_receipt_value(
                 return Err("required result metadata does not match declared check");
             }
         }
+        if let Some(notice) = expectation.notice {
+            for spec in scenario
+                .checks
+                .iter()
+                .filter(|c| matches!(c.method, CheckMethod::ReplyMentions { .. }))
+            {
+                let result = actual
+                    .get(spec.name.as_str())
+                    .ok_or("missing notice result")?;
+                if expected.get(spec.name.as_str()) != Some(&notice) || result.status != notice {
+                    return Err("notice result contradicts reference expectation");
+                }
+            }
+        }
     }
-    if matrix.iter().any(|(id, _)| !reference_ids.contains(id))
+    if matrix
+        .iter()
+        .any(|(id, _)| !reference_ids.contains(id.as_str()))
         || reference_ids.len() != matrix.len()
     {
-        return Err("incomplete reference matrix: five distinct references required");
+        return Err("incomplete reference matrix: every declared reference is required");
     }
     Ok(())
 }
