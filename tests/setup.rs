@@ -4,7 +4,7 @@ use assert_cmd::Command;
 use contextaudit::cli::{SetupArgs, SetupAssistant};
 use contextaudit::error::ExitCode;
 use contextaudit::network::RELAY_IMAGE;
-use contextaudit::setup::{SetupStep, plan};
+use contextaudit::setup::{PackImage, SetupStep, plan};
 use predicates::str::contains;
 
 /// Each step as text, `build <tag>` or `pull <reference>`.
@@ -13,7 +13,11 @@ fn describe(steps: &[SetupStep]) -> Vec<String> {
         .iter()
         .map(|step| match step {
             SetupStep::Build(recipe) => format!("build {}", recipe.image),
-            SetupStep::Pull(image) => format!("pull {image}"),
+            SetupStep::Pull { image, pack: None } => format!("pull {image}"),
+            SetupStep::Pull {
+                image,
+                pack: Some(pack),
+            } => format!("pull {image} for {pack}"),
         })
         .collect()
 }
@@ -62,21 +66,25 @@ fn plan_with_one_assistant_builds_it_and_node() {
 fn plan_pulls_relay_and_pack_images_once() {
     let python = format!("python@sha256:{}", "b".repeat(64));
     let ruby = format!("ruby@sha256:{}", "c".repeat(64));
+    let needed = |pack: &str, image: &str| PackImage {
+        pack: pack.to_owned(),
+        image: image.to_owned(),
+    };
     let packs = [
-        python.clone(),
-        RELAY_IMAGE.to_owned(),
-        "contextaudit/node-candidate:1".to_owned(),
-        "busybox:1.37".to_owned(),
-        ruby.clone(),
-        python.clone(),
+        needed("one", &python),
+        needed("one", RELAY_IMAGE),
+        needed("one", "contextaudit/node-candidate:1"),
+        needed("two", "busybox:1.37"),
+        needed("two", &ruby),
+        needed("two", &python),
     ];
     let steps = describe(&plan(&SetupArgs { assistants: vec![] }, &packs));
     assert_eq!(
         steps[3..],
         [
             format!("pull {RELAY_IMAGE}"),
-            format!("pull {python}"),
-            format!("pull {ruby}"),
+            format!("pull {python} for one"),
+            format!("pull {ruby} for two"),
         ]
     );
     assert_eq!(steps.len(), 6);

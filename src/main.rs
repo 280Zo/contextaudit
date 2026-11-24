@@ -73,8 +73,8 @@ fn pack_add(args: &AddArgs) -> ExitCode {
             println!(
                 "Installed pack {} from {}{commit} into {}",
                 pack.name,
-                pack.source,
-                pack.dir.display()
+                pack.shown_source(),
+                pack.shown_dir()
             );
             println!("Use it with: contextaudit run --pack {} ...", pack.name);
             ExitCode::Ok
@@ -99,9 +99,9 @@ fn pack_list() -> ExitCode {
                 println!(
                     "{}  {}  {}  added {}",
                     pack.name,
-                    pack.source,
-                    pack.commit.as_deref().unwrap_or("-"),
-                    pack.added
+                    pack.shown_source(),
+                    pack.shown_commit(),
+                    pack.shown_added()
                 );
             }
             ExitCode::Ok

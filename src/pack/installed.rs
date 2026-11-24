@@ -29,6 +29,30 @@ pub struct InstalledPack {
     pub added: String,
 }
 
+impl InstalledPack {
+    /// The source, safe to print to a terminal.
+    pub fn shown_source(&self) -> String {
+        crate::trial::sanitize(&self.source)
+    }
+
+    /// The folder, safe to print to a terminal.
+    pub fn shown_dir(&self) -> String {
+        crate::trial::sanitize(&self.dir.display().to_string())
+    }
+
+    /// The commit, or `-` for a folder, safe to print to a terminal.
+    pub fn shown_commit(&self) -> String {
+        self.commit
+            .as_deref()
+            .map_or_else(|| "-".to_owned(), crate::trial::sanitize)
+    }
+
+    /// When it was added, safe to print to a terminal.
+    pub fn shown_added(&self) -> String {
+        crate::trial::sanitize(&self.added)
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct Record {
     source: String,
@@ -171,12 +195,12 @@ fn parse_source(source: &str) -> Result<Source<'_>, PackError> {
     if rest.starts_with('-') || url.contains("@-") {
         return Err(PackError::BadPackSource("the host must not start with '-'"));
     }
-    if *protocol == "https"
-        && rest
-            .split('/')
-            .next()
-            .is_some_and(|host| host.contains('@'))
-    {
+    // A bare user (`git@host:x`, `ssh://git@host/x`) is fine; a password is not.
+    let authority = rest.split('/').next().unwrap_or_default();
+    let has_password = authority
+        .rfind('@')
+        .is_some_and(|at| authority[..at].contains(':'));
+    if has_password || (*protocol == "https" && authority.contains('@')) {
         return Err(PackError::BadPackSource(
             "a URL holding a user name or password is refused; use a git credential helper",
         ));
@@ -439,4 +463,33 @@ fn copy_file(from: &Path, to: &Path, walked: &std::fs::Metadata) -> Result<(), P
     let mut out = std::fs::File::create(to).map_err(cache_io("write", to))?;
     std::io::copy(&mut file.take(MAX_PACK_BYTES + 1), &mut out).map_err(cache_io("write", to))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Catches the password check refusing a bare user name.
+    #[test]
+    fn bare_user_is_accepted_and_password_refused() {
+        for url in [
+            "ssh://git@example.invalid/x",
+            "ssh://git@example.invalid:22/x",
+            "git@example.invalid:x",
+            "ssh://example.invalid/x",
+        ] {
+            assert!(matches!(parse_source(url), Ok(Source::Git { .. })), "{url}");
+        }
+        for url in [
+            "ssh://u:p@example.invalid/x",
+            "ssh://u:@example.invalid/x",
+            "git@u:p@example.invalid:x",
+            "https://git@example.invalid/x",
+        ] {
+            assert!(
+                matches!(parse_source(url), Err(PackError::BadPackSource(_))),
+                "{url}"
+            );
+        }
+    }
 }

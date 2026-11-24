@@ -59,6 +59,12 @@ known answers. If the scenario's files, checks or images change afterwards,
 the receipt stops matching and the scenario is no longer used until you
 qualify it again.
 
+The same happens when contextaudit changes how it runs the checks. Receipts
+recorded by an earlier version (pack adapter `contextaudit-pack-adapter-3` or
+older) no longer match this version (`contextaudit-pack-adapter-4`), so their
+scenarios are skipped. Pack authors must run `contextaudit pack qualify` again
+and commit the new receipts.
+
 It does **not** show who wrote the pack, and it does not show that any code is
 secure. Anyone who can edit a pack can also write a receipt by hand; the tool
 trusts a receipt only because it matches the pack's current contents.

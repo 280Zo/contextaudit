@@ -219,11 +219,40 @@ fn unsupported_url_schemes_are_refused() {
         "http://example.invalid/packs.git",
         "fd::17",
         "https://user:token@example.invalid/packs.git",
+        "ssh://u:token@example.invalid/x",
+        "git@u:token@example.invalid:x",
+        "file://u:token@example.invalid/x",
     ] {
         let assert = add(dir.path(), source).code(1);
         let err = stderr(&assert);
         assert!(err.contains("not accepted"), "{source}: {err}");
         assert!(!err.contains("token"), "{source}: {err}");
+    }
+    assert_eq!(entries(&installed(dir.path())), Vec::<String>::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn control_characters_in_the_source_are_not_printed() {
+    let dir = fixture();
+    let src = dir.path().join("src-\u{1b}[31m-pack");
+    pack(&src, "ctrl-pack");
+    let added = stdout(&add(dir.path(), src.to_str().unwrap()).code(0));
+    assert!(!added.contains('\u{1b}'), "{added:?}");
+    assert!(added.contains("src-?[31m-pack"), "{added:?}");
+    let listed = stdout(&bin(dir.path()).args(["pack", "list"]).assert().code(0));
+    assert!(!listed.contains('\u{1b}'), "{listed:?}");
+    assert!(listed.contains("src-?[31m-pack"), "{listed:?}");
+}
+
+#[test]
+fn hosts_starting_with_dash_are_refused_before_clone() {
+    let dir = fixture();
+    for source in ["ssh://-oProxyCommand=x/y", "git@-oFoo:x", "ssh://u@-ofoo/x"] {
+        let assert = add(dir.path(), source).code(1);
+        let err = stderr(&assert);
+        assert!(err.contains("must not start with '-'"), "{source}: {err}");
+        assert!(!err.contains("git clone"), "{source}: {err}");
     }
     assert_eq!(entries(&installed(dir.path())), Vec::<String>::new());
 }

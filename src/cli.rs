@@ -38,7 +38,9 @@ pub enum Command {
 
 #[derive(Debug, Args)]
 pub struct SetupArgs {
-    /// Build only this assistant's image. Repeat for several (default: all).
+    /// Limit the assistant images built to this one. Repeat for several
+    /// (default: all). The Node candidate, relay and pack images are always
+    /// built or pulled.
     #[arg(long = "assistant", value_enum)]
     pub assistants: Vec<SetupAssistant>,
 }

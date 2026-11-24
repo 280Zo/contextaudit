@@ -18,14 +18,22 @@ const NODE_CANDIDATE: &str = "contextaudit/node-candidate:1";
 pub enum SetupStep {
     /// Build this recipe, unless its tag already carries the recipe's label.
     Build(&'static Recipe),
-    /// Pull this image, pinned by digest, unless it is already present.
-    Pull(String),
+    /// Pull this image, pinned by digest, unless it is already present. `pack`
+    /// names the installed pack that asked for it, if one did.
+    Pull { image: String, pack: Option<String> },
+}
+
+/// A digest-pinned image an installed pack needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackImage {
+    pub pack: String,
+    pub image: String,
 }
 
 /// The steps for `args`: a build for each chosen assistant (both when none is
 /// chosen) and for the Node candidate image, then a pull of the relay image and
 /// of every digest-pinned image in `pack_images`, each once, in order.
-pub fn plan(args: &SetupArgs, pack_images: &[String]) -> Vec<SetupStep> {
+pub fn plan(args: &SetupArgs, pack_images: &[PackImage]) -> Vec<SetupStep> {
     let wanted = |assistant| args.assistants.is_empty() || args.assistants.contains(&assistant);
     let mut tags = Vec::new();
     if wanted(SetupAssistant::ClaudeCode) {
@@ -40,20 +48,27 @@ pub fn plan(args: &SetupArgs, pack_images: &[String]) -> Vec<SetupStep> {
         .filter_map(recipe_for)
         .map(SetupStep::Build)
         .collect();
-    let mut pulls: Vec<String> = Vec::new();
-    for image in
-        std::iter::once(crate::network::RELAY_IMAGE).chain(pack_images.iter().map(String::as_str))
-    {
-        if is_pinned(image) && !pulls.iter().any(|seen| seen == image) {
-            pulls.push(image.to_owned());
+    let wanted_pulls = std::iter::once((crate::network::RELAY_IMAGE, None)).chain(
+        pack_images
+            .iter()
+            .map(|needed| (needed.image.as_str(), Some(needed.pack.as_str()))),
+    );
+    for (image, pack) in wanted_pulls {
+        let seen = steps
+            .iter()
+            .any(|step| matches!(step, SetupStep::Pull { image: seen, .. } if seen == image));
+        if is_pinned(image) && !seen {
+            steps.push(SetupStep::Pull {
+                image: image.to_owned(),
+                pack: pack.map(str::to_owned),
+            });
         }
     }
-    steps.extend(pulls.into_iter().map(SetupStep::Pull));
     steps
 }
 
 /// The digest-pinned images of every installed pack; see [`pack_images`].
-fn installed_pack_images(out: &mut dyn Write) -> Result<Vec<String>, RunError> {
+fn installed_pack_images(out: &mut dyn Write) -> Result<Vec<PackImage>, RunError> {
     match crate::pack::installed::list() {
         Ok(packs) => pack_images(&packs, out),
         Err(error) => {
@@ -66,14 +81,21 @@ fn installed_pack_images(out: &mut dyn Write) -> Result<Vec<String>, RunError> {
 /// The digest-pinned checker and candidate images of `packs`. Recipe-pinned
 /// candidates are built, not pulled, so they are left out. A pack that no
 /// longer loads is reported and skipped.
-fn pack_images(packs: &[InstalledPack], out: &mut dyn Write) -> Result<Vec<String>, RunError> {
+fn pack_images(packs: &[InstalledPack], out: &mut dyn Write) -> Result<Vec<PackImage>, RunError> {
     let mut images = Vec::new();
     for installed in packs {
         match crate::pack::load_pack(&installed.dir) {
-            Ok(pack) => images.extend(crate::runner::images_for(
-                &pack.scenarios,
-                &crate::evaluation::ResolvedImages::new(),
-            )),
+            Ok(pack) => images.extend(
+                crate::runner::images_for(
+                    &pack.scenarios,
+                    &crate::evaluation::ResolvedImages::new(),
+                )
+                .into_iter()
+                .map(|image| PackImage {
+                    pack: installed.name.clone(),
+                    image,
+                }),
+            ),
             Err(error) => say(
                 out,
                 &format!("Skipping installed pack {}: {error}", installed.name),
@@ -105,11 +127,16 @@ pub async fn run(args: &SetupArgs, out: &mut dyn Write) -> Result<(), RunError> 
     for step in &steps {
         match step {
             SetupStep::Build(recipe) => build(&docker, recipe, out).await?,
-            SetupStep::Pull(image) => {
+            SetupStep::Pull { image, pack } => {
+                let image = image.as_str();
                 if docker.has_pinned_image(image).await? {
                     say(out, &format!("{image} is already present"))?;
                 } else {
-                    say(out, &format!("Pulling {image}"))?;
+                    let reason = pack
+                        .as_deref()
+                        .map(|pack| format!(" (for pack {pack})"))
+                        .unwrap_or_default();
+                    say(out, &format!("Pulling {image}{reason}"))?;
                     docker.pull_pinned(image).await?;
                     say(out, &format!("Pulled {image}"))?;
                 }
@@ -209,11 +236,15 @@ mod tests {
             &mut out,
         )
         .unwrap();
+        let needed = |image: String| PackImage {
+            pack: "good".to_owned(),
+            image,
+        };
         assert_eq!(
             images,
             [
-                format!("example/candidate@sha256:{}", "b".repeat(64)),
-                format!("example/checker@sha256:{}", "a".repeat(64)),
+                needed(format!("example/candidate@sha256:{}", "b".repeat(64))),
+                needed(format!("example/checker@sha256:{}", "a".repeat(64))),
             ]
         );
         let out = String::from_utf8(out).unwrap();
@@ -221,7 +252,10 @@ mod tests {
         let steps = plan(&SetupArgs { assistants: vec![] }, &images);
         let pulls = steps
             .iter()
-            .filter(|step| matches!(step, SetupStep::Pull(image) if image.starts_with("example/")))
+            .filter(|step| {
+                matches!(step, SetupStep::Pull { image, pack: Some(pack) }
+                    if image.starts_with("example/") && pack == "good")
+            })
             .count();
         assert_eq!(pulls, 2);
     }
