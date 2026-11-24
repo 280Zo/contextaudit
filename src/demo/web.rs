@@ -29,7 +29,7 @@ pub fn data(seed: u64) -> Result<Value, DemoError> {
         }));
     }
     Ok(json!({
-        "kind": "context-yield-browser-demo", "schema": 1, "synthetic": true,
+        "kind": "contextaudit-browser-demo", "schema": 1, "synthetic": true,
         "warning": BANNER, "tool_version": env!("CARGO_PKG_VERSION"), "seed": seed, "cases": cases,
     }))
 }
@@ -78,7 +78,7 @@ fn frame(state: &DashboardState) -> Value {
 
 /// Escape HTML delimiters even in an inert JSON script; JSON quotes alone are not enough.
 pub fn render(template: &str, data: &Value) -> Result<String, DemoError> {
-    const SLOT: &str = "__CONTEXT_YIELD_DATA__";
+    const SLOT: &str = "__CONTEXTAUDIT_DATA__";
     if template.matches(SLOT).count() != 1 || data["schema"] != 1 || data["synthetic"] != true {
         return Err(DemoError::InvalidFixture);
     }

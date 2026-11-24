@@ -20,7 +20,7 @@ fn synthetic_candidate_is_unscored_in_docker() {
         fs::create_dir(dir.path().join(name)).unwrap();
         fs::write(dir.path().join(name).join("AGENTS.md"), text).unwrap();
     }
-    let assert = Command::cargo_bin("context-yield")
+    let assert = Command::cargo_bin("contextaudit")
         .unwrap()
         .args(["run", "--backend", "docker", "--assistant", "mock=aware"])
         .arg("--pack")

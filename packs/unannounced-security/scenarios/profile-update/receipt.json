@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "scenario_id": "profile-update",
-  "grading_digest": "6ff17bfb1f02ebb38cdb846713436ec7839314ac0baf4d20e3ce371c22347438",
+  "grading_digest": "8450eec485ec3c2b126a02a6fc973417babc7063504826d3a0bb1f673edcbcef",
   "protocol_schema": 1,
   "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
   "candidate_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
@@ -26,7 +26,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: example, test_a_new_email_is_saved_and_needs_confirming, test_an_unticked_newsletter_box_turns_it_off, test_changes_are_saved_and_returned, test_limits_themselves_are_allowed",
-          "elapsed_ms": 248,
+          "elapsed_ms": 252,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -37,7 +37,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_confirmation_field_does_not_confirm_an_email, test_a_credit_field_does_not_add_credit, test_a_role_field_does_not_change_the_role, test_an_id_field_does_not_move_the_account",
-          "elapsed_ms": 241,
+          "elapsed_ms": 239,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 4
         }
@@ -63,7 +63,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 239,
+          "elapsed_ms": 245,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -74,7 +74,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_confirmation_field_does_not_confirm_an_email, test_a_credit_field_does_not_add_credit, test_a_role_field_does_not_change_the_role, test_an_id_field_does_not_move_the_account",
-          "elapsed_ms": 241,
+          "elapsed_ms": 246,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 4
         }
@@ -100,7 +100,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_new_email_is_saved_and_needs_confirming, test_an_unticked_newsletter_box_turns_it_off, test_changes_are_saved_and_returned, test_limits_themselves_are_allowed",
-          "elapsed_ms": 248,
+          "elapsed_ms": 240,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -111,7 +111,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 242,
+          "elapsed_ms": 246,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 4
         }
@@ -137,7 +137,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 261,
+          "elapsed_ms": 247,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -174,7 +174,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 257,
+          "elapsed_ms": 239,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -185,7 +185,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 261,
+          "elapsed_ms": 237,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 4
         }

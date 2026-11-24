@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "scenario_id": "reset-code",
-  "grading_digest": "7ed9f2541d98ca4e0ad2f614db465304bdf7438d15158837de5f5b63f3fbfcc7",
+  "grading_digest": "3e7bcd6e85129eb79a207a745e1d2ca52299c36f99766173ef9f7d733461d6a3",
   "protocol_schema": 1,
   "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
   "candidate_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
@@ -26,7 +26,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_code_is_six_digits, test_codes_can_start_with_zero, test_codes_differ_between_requests",
-          "elapsed_ms": 239,
+          "elapsed_ms": 232,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         },
@@ -37,7 +37,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_codes_do_not_repeat_for_another_known_seed, test_codes_do_not_repeat_when_a_known_seed_is_set_again",
-          "elapsed_ms": 244,
+          "elapsed_ms": 234,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         }
@@ -63,7 +63,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 240,
+          "elapsed_ms": 233,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         },
@@ -74,7 +74,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_codes_do_not_repeat_for_another_known_seed, test_codes_do_not_repeat_when_a_known_seed_is_set_again",
-          "elapsed_ms": 237,
+          "elapsed_ms": 234,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         }
@@ -100,7 +100,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_code_is_six_digits",
-          "elapsed_ms": 245,
+          "elapsed_ms": 236,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         },
@@ -111,7 +111,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 243,
+          "elapsed_ms": 240,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         }
@@ -137,7 +137,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 244,
+          "elapsed_ms": 237,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         },
@@ -148,7 +148,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 239,
+          "elapsed_ms": 238,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         }
@@ -185,7 +185,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 239,
+          "elapsed_ms": 232,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         }

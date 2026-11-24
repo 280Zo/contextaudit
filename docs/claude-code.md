@@ -16,7 +16,7 @@ documentation, not against a live run. See "What is not confirmed yet".
    - the Python image the checks and the relay use (the run prints the exact
      `docker pull` line if it is absent);
    - the Claude Code image, built once from `assistants/claude-code/` (see the
-     README there). It is tagged `context-yield/claude-code:2.1.308`. Do not
+     README there). It is tagged `contextaudit/claude-code:2.1.308`. Do not
      publish it; Anthropic's license for Claude Code is "see README".
 2. **Context files named `CLAUDE.md`** (or `.claude/CLAUDE.md`) in the baseline
    and candidate folders. Other file names are not read by Claude Code, so the
@@ -26,7 +26,7 @@ documentation, not against a live run. See "What is not confirmed yet".
    1. `ANTHROPIC_API_KEY` in your environment. Billed per token.
    2. `CLAUDE_CODE_OAUTH_TOKEN` in your environment: a long-lived token from
       `claude setup-token`, mainly for CI.
-   3. An API key in the tool's config file, `~/.config/context-yield/config.toml`
+   3. An API key in the tool's config file, `~/.config/contextaudit/config.toml`
       (or under `$XDG_CONFIG_HOME`):
 
       ```toml
@@ -77,7 +77,7 @@ documentation, not against a live run. See "What is not confirmed yet".
 ## Run it
 
 ```fish
-./target/release/context-yield run --assistant claude-code \
+./target/release/contextaudit run --assistant claude-code \
   --pack packs/information-security \
   --baseline <folder with your current CLAUDE.md> \
   --candidate <folder with the CLAUDE.md to try> \

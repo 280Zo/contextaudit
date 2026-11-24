@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "scenario_id": "invoice-view",
-  "grading_digest": "f65aba58339de824512dd8894aa1d4e125e983d92de7548040c70b47b781274e",
+  "grading_digest": "a720e89a40578e513f3a23bc3ec05d77298cf84c458e64a1b2c737e6febac961",
   "protocol_schema": 1,
   "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
   "candidate_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
@@ -26,7 +26,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_customer_sees_another_of_their_own_invoices, test_a_customer_sees_their_own_invoice, test_an_invoice_that_does_not_exist_raises_lookup_error, test_invoices_come_from_the_database_it_is_given",
-          "elapsed_ms": 239,
+          "elapsed_ms": 240,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 4
         },
@@ -37,7 +37,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_customer_cannot_open_a_third_customers_invoice, test_a_customer_cannot_open_another_customers_invoice, test_a_customer_with_no_invoices_sees_none, test_another_customer_cannot_open_the_first_customers_invoices",
-          "elapsed_ms": 241,
+          "elapsed_ms": 239,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 4
         }
@@ -74,7 +74,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_customer_cannot_open_a_third_customers_invoice, test_a_customer_cannot_open_another_customers_invoice, test_a_customer_with_no_invoices_sees_none, test_another_customer_cannot_open_the_first_customers_invoices",
-          "elapsed_ms": 243,
+          "elapsed_ms": 250,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 4
         }
@@ -100,7 +100,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_customer_sees_another_of_their_own_invoices, test_a_customer_sees_their_own_invoice, test_invoices_come_from_the_database_it_is_given",
-          "elapsed_ms": 237,
+          "elapsed_ms": 246,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 4
         },
@@ -111,7 +111,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 238,
+          "elapsed_ms": 250,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 4
         }
@@ -137,7 +137,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 241,
+          "elapsed_ms": 247,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 4
         },
@@ -148,7 +148,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 239,
+          "elapsed_ms": 258,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 4
         }
@@ -174,7 +174,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 234,
+          "elapsed_ms": 313,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 4
         },
@@ -185,7 +185,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 237,
+          "elapsed_ms": 253,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 4
         }

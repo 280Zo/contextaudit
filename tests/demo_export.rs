@@ -1,13 +1,13 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
-use context_yield::artifacts::Manifest;
-use context_yield::demo::fixtures::{DemoCase, load};
-use context_yield::demo::replay::{DemoReplay, ReplayCursor, build};
-use context_yield::demo::{DemoOptions, export};
-use context_yield::render::dashboard::DashboardState;
-use context_yield::trial::TrialRecord;
-use context_yield::verdict::Summary;
+use contextaudit::artifacts::Manifest;
+use contextaudit::demo::fixtures::{DemoCase, load};
+use contextaudit::demo::replay::{DemoReplay, ReplayCursor, build};
+use contextaudit::demo::{DemoOptions, export};
+use contextaudit::render::dashboard::DashboardState;
+use contextaudit::trial::TrialRecord;
+use contextaudit::verdict::Summary;
 
 fn sample() -> &'static (DemoReplay, DashboardState, DemoOptions) {
     static SAMPLE: OnceLock<(DemoReplay, DashboardState, DemoOptions)> = OnceLock::new();
@@ -37,7 +37,7 @@ fn exported_envelope_is_synthetic_and_normal_readers_reject_it() {
     export::write(&path, replay, state, options).unwrap();
     let bytes = std::fs::read(&path).unwrap();
     let data: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(data["kind"], "context-yield-demo");
+    assert_eq!(data["kind"], "contextaudit-demo");
     assert_eq!(data["schema"], 1);
     assert_eq!(data["synthetic"], true);
     assert_eq!(data["case"], "improvement");
@@ -68,7 +68,7 @@ fn exported_envelope_is_synthetic_and_normal_readers_reject_it() {
     for name in ["manifest.json", "summary.json", "trials.jsonl"] {
         std::fs::write(dir.path().join(name), &bytes).unwrap();
     }
-    assert!(context_yield::artifacts::compat::read_run(dir.path()).is_err());
+    assert!(contextaudit::artifacts::compat::read_run(dir.path()).is_err());
 }
 
 // Catches accidental normal-artifact filenames and silent overwrite of a prior capture.

@@ -26,7 +26,7 @@ fn error(message: impl ToString) -> BackendError {
 /// No world-writable paths. The private parent also excludes host group peers.
 fn socket_dir() -> Result<Arc<tempfile::TempDir>, BackendError> {
     let root = tempfile::Builder::new()
-        .prefix("context-yield-gate-")
+        .prefix("contextaudit-gate-")
         .tempdir()
         .map_err(error)?;
     std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).map_err(error)?;

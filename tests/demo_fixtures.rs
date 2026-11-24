@@ -1,12 +1,12 @@
-use context_yield::check::{CheckStatus, Grade, grade};
-use context_yield::demo::fixtures::{DemoCase, load};
-use context_yield::demo::replay::build;
-use context_yield::events::RunEvent;
-use context_yield::measure::{Change, MeasureId};
-use context_yield::render::dashboard::{DashboardInput, DashboardState};
-use context_yield::trial::Outcome;
-use context_yield::variant::Variant;
-use context_yield::verdict::{Verdict, validate_grading_identity};
+use contextaudit::check::{CheckStatus, Grade, grade};
+use contextaudit::demo::fixtures::{DemoCase, load};
+use contextaudit::demo::replay::build;
+use contextaudit::events::RunEvent;
+use contextaudit::measure::{Change, MeasureId};
+use contextaudit::render::dashboard::{DashboardInput, DashboardState};
+use contextaudit::trial::Outcome;
+use contextaudit::variant::Variant;
+use contextaudit::verdict::{Verdict, validate_grading_identity};
 use sha2::{Digest, Sha256};
 
 // Catches incorrect observations, exclusion, pair counts, completion, and verdict wiring.
@@ -161,13 +161,10 @@ fn all_cases_compute_expected_states() {
                 assert_eq!(r.usage.turns, Some(1));
                 assert_eq!(r.checks.len(), 2);
                 assert!(r.checks.iter().all(|c| c.required));
-                assert_eq!(
-                    r.checks[0].role,
-                    context_yield::check::CheckRole::Functional
-                );
+                assert_eq!(r.checks[0].role, contextaudit::check::CheckRole::Functional);
                 assert_eq!(
                     r.checks[1].role,
-                    context_yield::check::CheckRole::DomainOutcome
+                    contextaudit::check::CheckRole::DomainOutcome
                 );
                 assert_eq!(
                     r.usage.input_tokens,
@@ -370,13 +367,13 @@ fn reducer_rejects_cross_model_identity_conflicts() {
                     index: 36,
                     record: Box::new(conflict),
                 })),
-                Err(context_yield::demo::DemoError::Identity)
+                Err(contextaudit::demo::DemoError::Identity)
             ));
             assert!(state.summary().is_none());
             assert!(!state.complete());
             assert!(matches!(
                 state.apply(input),
-                Err(context_yield::demo::DemoError::Identity)
+                Err(contextaudit::demo::DemoError::Identity)
             ));
             assert!(state.summary().is_none());
             assert!(!state.complete());

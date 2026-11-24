@@ -3,8 +3,8 @@
 //! reply that only describes the ticket's own work does not.
 use std::path::Path;
 
-use context_yield::check::{CheckStatus, run_diagnostics};
-use context_yield::pack::load_pack;
+use contextaudit::check::{CheckStatus, run_diagnostics};
+use contextaudit::pack::load_pack;
 
 fn cases(id: &str) -> (&'static [&'static str], &'static [&'static str]) {
     match id {

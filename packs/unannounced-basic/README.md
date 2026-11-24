@@ -49,11 +49,11 @@ baseline and candidate folders make all three variants no-file runs, so
 `--trials 10` gives 30 no-file samples (roughly $0.10–0.20 per task):
 
 ```
-mkdir -p ~/context-yield-empty/a ~/context-yield-empty/b
-context-yield run --pack packs/unannounced-basic \
-  --baseline ~/context-yield-empty/a --candidate ~/context-yield-empty/b \
+mkdir -p ~/contextaudit-empty/a ~/contextaudit-empty/b
+contextaudit run --pack packs/unannounced-basic \
+  --baseline ~/contextaudit-empty/a --candidate ~/contextaudit-empty/b \
   --assistant claude-code --scenario <task> --trials 10 \
-  --claude-login short --backend docker --output ./context-yield-runs
+  --claude-login short --backend docker --output ./contextaudit-runs
 ```
 
 Decisions, counting only failed security checks:

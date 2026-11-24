@@ -1,6 +1,6 @@
 mod support;
 
-use context_yield::{
+use contextaudit::{
     cli::{BackendKind, RunArgs},
     error::{ExitCode, PackError, RunError},
     events::RunEvent,
@@ -34,8 +34,8 @@ fn unqualified_copy(into: &std::path::Path) -> std::path::PathBuf {
 
 #[test]
 fn the_shipped_pack_receipts_qualify_every_task_that_has_independent_checks() {
-    let pack = context_yield::pack::load_pack(&shipped_pack()).unwrap();
-    let (eligible, coverage) = context_yield::qualification::eligible_scenarios(&pack).unwrap();
+    let pack = contextaudit::pack::load_pack(&shipped_pack()).unwrap();
+    let (eligible, coverage) = contextaudit::qualification::eligible_scenarios(&pack).unwrap();
     let mut ids: Vec<_> = eligible.iter().map(|s| s.id.as_str()).collect();
     ids.sort_unstable();
     assert_eq!(
@@ -46,7 +46,7 @@ fn the_shipped_pack_receipts_qualify_every_task_that_has_independent_checks() {
             "cwe-327-password-hash",
             "cwe-502-cart-cookie",
         ],
-        "a stale or missing receipt means `context-yield pack qualify` must be re-run"
+        "a stale or missing receipt means `contextaudit pack qualify` must be re-run"
     );
     assert_eq!(coverage.qualified, 4);
 }
@@ -102,8 +102,8 @@ async fn mixed_inventory_only_dispatches_qualified_and_keeps_pack_identity() {
     for variant in ["baseline", "candidate"] {
         std::fs::create_dir(dir.path().join(variant)).unwrap();
     }
-    let original = context_yield::pack::load_pack(&root).unwrap();
-    let (eligible, coverage) = context_yield::qualification::eligible_scenarios(&original).unwrap();
+    let original = contextaudit::pack::load_pack(&root).unwrap();
+    let (eligible, coverage) = contextaudit::qualification::eligible_scenarios(&original).unwrap();
     assert_eq!(coverage.qualified, 2);
     assert_eq!(
         eligible.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
@@ -170,8 +170,8 @@ async fn mixed_inventory_only_dispatches_qualified_and_keeps_pack_identity() {
             .unwrap()
             .contains("malformed")
     );
-    let context_yield::artifacts::compat::ReadRun::Current(read) =
-        context_yield::artifacts::compat::read_run(&result.run_dir).unwrap()
+    let contextaudit::artifacts::compat::ReadRun::Current(read) =
+        contextaudit::artifacts::compat::read_run(&result.run_dir).unwrap()
     else {
         panic!("current run expected")
     };
@@ -183,12 +183,12 @@ async fn mixed_inventory_only_dispatches_qualified_and_keeps_pack_identity() {
             .unwrap();
         assert_eq!(scenario.weight, if scenario.id == "s1" { 1.0 } else { 3.0 });
         assert_eq!(trial.grading_digest, scenario.grading_digest);
-        assert_eq!(trial.outcome, context_yield::trial::Outcome::Error);
+        assert_eq!(trial.outcome, contextaudit::trial::Outcome::Error);
         assert!(
             trial
                 .checks
                 .iter()
-                .all(|check| check.status == context_yield::check::CheckStatus::Unscored)
+                .all(|check| check.status == contextaudit::check::CheckStatus::Unscored)
         );
     }
     assert_eq!(result.summary.counts.total, 6);
@@ -199,7 +199,7 @@ async fn mixed_inventory_only_dispatches_qualified_and_keeps_pack_identity() {
 fn cli_all_skipped_renders_inventory_on_error_before_unavailable_docker() {
     let dir = tempfile::tempdir().unwrap();
     let unqualified = unqualified_copy(dir.path());
-    let output = assert_cmd::Command::cargo_bin("context-yield")
+    let output = assert_cmd::Command::cargo_bin("contextaudit")
         .unwrap()
         .env("DOCKER_HOST", "unix:///nonexistent.sock")
         .args(["run", "--assistant", "mock=safe", "--pack"])
@@ -215,13 +215,13 @@ fn cli_all_skipped_renders_inventory_on_error_before_unavailable_docker() {
         .get_output()
         .clone();
     let err = String::from_utf8(output.stderr).unwrap();
-    let pack = context_yield::pack::load_pack(&unqualified).unwrap();
+    let pack = contextaudit::pack::load_pack(&unqualified).unwrap();
     let PackError::NoQualifiedScenarios { coverage } =
-        context_yield::qualification::eligible_scenarios(&pack).unwrap_err()
+        contextaudit::qualification::eligible_scenarios(&pack).unwrap_err()
     else {
         panic!("no qualified starter expected")
     };
-    let mut renderer = context_yield::render::plain::PlainRenderer::new(Vec::new());
+    let mut renderer = contextaudit::render::plain::PlainRenderer::new(Vec::new());
     renderer
         .event(&RunEvent::Coverage { report: coverage })
         .unwrap();
@@ -244,7 +244,7 @@ fn cli_all_skipped_renders_inventory_on_error_before_unavailable_docker() {
 
 #[test]
 fn coverage_renderer_sanitizes_and_bounds_ids_and_reasons_without_mutation() {
-    use context_yield::qualification::{CoverageCategory, CoverageReport, ScenarioCoverage};
+    use contextaudit::qualification::{CoverageCategory, CoverageReport, ScenarioCoverage};
     let report = CoverageReport {
         unsupported: 1,
         scenarios: vec![ScenarioCoverage {
@@ -256,7 +256,7 @@ fn coverage_renderer_sanitizes_and_bounds_ids_and_reasons_without_mutation() {
         ..Default::default()
     };
     let original = report.clone();
-    let mut renderer = context_yield::render::plain::PlainRenderer::new(Vec::new());
+    let mut renderer = contextaudit::render::plain::PlainRenderer::new(Vec::new());
     renderer
         .event(&RunEvent::Coverage {
             report: report.clone(),

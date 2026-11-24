@@ -174,7 +174,7 @@ impl Credential {
     pub fn describe(&self) -> String {
         match (self.kind, self.origin) {
             (Kind::ApiKey, Origin::ConfigFile) => {
-                "an API key from your context-yield config file (billed per token)".to_owned()
+                "an API key from your contextaudit config file (billed per token)".to_owned()
             }
             (Kind::ApiKey, _) => format!(
                 "an API key from the environment variable {API_KEY_VARIABLE} (billed per token)"
@@ -558,7 +558,7 @@ impl SystemSources {
             .map(PathBuf::from)
             .filter(|dir| dir.is_absolute())
             .or_else(|| home.as_ref().map(|home| home.join(".config")))
-            .map(|dir| dir.join("context-yield").join("config.toml"));
+            .map(|dir| dir.join("contextaudit").join("config.toml"));
         let login_file = non_empty("CLAUDE_CONFIG_DIR")
             .map(PathBuf::from)
             .or_else(|| home.as_ref().map(|home| home.join(".claude")))
@@ -595,7 +595,7 @@ impl Sources for SystemSources {
     }
     fn config_path(&self) -> String {
         self.config_file.as_ref().map_or_else(
-            || "~/.config/context-yield/config.toml".to_owned(),
+            || "~/.config/contextaudit/config.toml".to_owned(),
             |path| path.display().to_string(),
         )
     }
@@ -652,7 +652,7 @@ mod tests {
             NOW
         }
         fn config_path(&self) -> String {
-            "/home/u/.config/context-yield/config.toml".to_owned()
+            "/home/u/.config/contextaudit/config.toml".to_owned()
         }
     }
 
@@ -893,7 +893,7 @@ mod tests {
         let text = error.to_string();
         for part in [
             "ANTHROPIC_API_KEY",
-            "/home/u/.config/context-yield/config.toml",
+            "/home/u/.config/contextaudit/config.toml",
             "chmod 600",
             "--claude-login",
             "claude setup-token",
@@ -931,7 +931,7 @@ mod tests {
     fn a_broken_config_file_is_an_error_not_a_silent_fallback_to_the_login() {
         let mut fake = Fake::with_login(Some(3 * HOUR));
         fake.config = Err(CredentialError::ConfigInsecure {
-            path: "/home/u/.config/context-yield/config.toml".to_owned(),
+            path: "/home/u/.config/contextaudit/config.toml".to_owned(),
         });
         let error = pick(&fake, SHORT).unwrap_err();
         assert!(

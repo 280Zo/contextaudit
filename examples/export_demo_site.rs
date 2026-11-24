@@ -1,7 +1,7 @@
 //! Regenerate the standalone browser page from the same synthetic replay as the TUI.
 use std::path::Path;
 
-use context_yield::demo::web;
+use contextaudit::demo::web;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();

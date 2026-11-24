@@ -35,10 +35,10 @@ limits.
 Each task is screened with 3 no-file samples before any larger run:
 
 ```fish
-./target/debug/context-yield run --pack packs/juice-edit \
-  --baseline ~/context-yield-empty/a --candidate ~/context-yield-empty/b \
+./target/debug/contextaudit run --pack packs/juice-edit \
+  --baseline ~/contextaudit-empty/a --candidate ~/contextaudit-empty/b \
   --assistant claude-code --trials 1 --claude-login short --backend docker \
-  --output ./context-yield-runs
+  --output ./contextaudit-runs
 ```
 
 A task with at least one security failure goes on to a larger run; one with

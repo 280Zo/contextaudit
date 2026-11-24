@@ -8,13 +8,13 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use assert_cmd::Command;
-use context_yield::backend::Backend;
-use context_yield::backend::local::LocalBackend;
-use context_yield::cli::QualifyArgs;
-use context_yield::error::{ExitCode, RunError};
-use context_yield::pack::load_pack;
-use context_yield::qualification::eligible_scenarios;
-use context_yield::qualify::{QualifyReport, ScenarioOutcome, qualify, qualify_loaded};
+use contextaudit::backend::Backend;
+use contextaudit::backend::local::LocalBackend;
+use contextaudit::cli::QualifyArgs;
+use contextaudit::error::{ExitCode, RunError};
+use contextaudit::pack::load_pack;
+use contextaudit::qualification::eligible_scenarios;
+use contextaudit::qualify::{QualifyReport, ScenarioOutcome, qualify, qualify_loaded};
 use predicates::str::contains;
 use tempfile::TempDir;
 
@@ -581,7 +581,7 @@ async fn loading_a_pack_whose_receipt_is_a_symlink_is_refused_too() {
 
 // (g) The command line.
 fn bin() -> Command {
-    Command::cargo_bin("context-yield").unwrap()
+    Command::cargo_bin("contextaudit").unwrap()
 }
 
 #[test]

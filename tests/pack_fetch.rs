@@ -4,16 +4,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
-use context_yield::pack::securityeval::{COMMIT, URL_ENV};
+use contextaudit::pack::securityeval::{COMMIT, URL_ENV};
 use predicates::str::contains;
 use tempfile::TempDir;
 
 const NOT_DOWNLOADED: &str =
-    "SecurityEval is not downloaded. Run: context-yield pack fetch securityeval";
+    "SecurityEval is not downloaded. Run: contextaudit pack fetch securityeval";
 
 fn bin(home: &Path) -> Command {
-    let mut cmd = Command::cargo_bin("context-yield").unwrap();
-    cmd.env("CONTEXT_YIELD_HOME", home).env_remove(URL_ENV);
+    let mut cmd = Command::cargo_bin("contextaudit").unwrap();
+    cmd.env("CONTEXTAUDIT_HOME", home).env_remove(URL_ENV);
     cmd
 }
 

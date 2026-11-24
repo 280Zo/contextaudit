@@ -1,4 +1,4 @@
-"""Allow-list HTTPS relay for one context-yield trial.
+"""Allow-list HTTPS relay for one contextaudit trial.
 
 Accepts HTTP CONNECT requests and tunnels them only to host names on the
 allow-list, on port 443. It never looks inside the tunnel and never logs

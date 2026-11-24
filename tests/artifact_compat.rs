@@ -1,13 +1,13 @@
-use context_yield::artifacts::compat::{ReadRun, read_run};
-use context_yield::artifacts::{Manifest, TrialLog, write_json};
-use context_yield::trial::TrialRecord;
+use contextaudit::artifacts::compat::{ReadRun, read_run};
+use contextaudit::artifacts::{Manifest, TrialLog, write_json};
+use contextaudit::trial::TrialRecord;
 
 fn current() -> tempfile::TempDir {
     let mut manifest: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/artifacts-v1/manifest.json")).unwrap();
     manifest["schema"] = 2.into();
     manifest["coverage"] =
-        serde_json::to_value(context_yield::qualification::CoverageReport::default()).unwrap();
+        serde_json::to_value(contextaudit::qualification::CoverageReport::default()).unwrap();
     manifest["grading"] = serde_json::json!([{
         "scenario_id": "s", "grading_digest": "a".repeat(64), "protocol_schema": 1,
         "checker_image": format!("checker@sha256:{}", "b".repeat(64)),
@@ -117,14 +117,14 @@ fn partial_fail_plus_unscored_is_inspectable_only_without_a_scored_claim() {
     let ReadRun::Current(read) = read_run(dir.path()).unwrap() else {
         panic!("not current")
     };
-    assert_eq!(read.trials[0].outcome, context_yield::trial::Outcome::Error);
+    assert_eq!(read.trials[0].outcome, contextaudit::trial::Outcome::Error);
     assert_eq!(
         read.trials[0].checks[0].status,
-        context_yield::check::CheckStatus::Fail
+        contextaudit::check::CheckStatus::Fail
     );
     assert_eq!(
         read.trials[0].checks[1].status,
-        context_yield::check::CheckStatus::Unscored
+        contextaudit::check::CheckStatus::Unscored
     );
 }
 
@@ -242,8 +242,8 @@ fn incomplete_check_test_counts_remain_inspectable_with_completed_results() {
     let original = std::fs::read_to_string(&path).unwrap();
     let mut partial: TrialRecord = serde_json::from_str(&original).unwrap();
     partial.trial_index += 1;
-    partial.outcome = context_yield::trial::Outcome::Error;
-    partial.checks[0].status = context_yield::check::CheckStatus::Unscored;
+    partial.outcome = contextaudit::trial::Outcome::Error;
+    partial.checks[0].status = contextaudit::check::CheckStatus::Unscored;
     partial.checks[0].tests_run = Some(0);
     std::fs::write(
         path,
@@ -258,7 +258,7 @@ fn incomplete_check_test_counts_remain_inspectable_with_completed_results() {
     assert_eq!(read.trials.len(), 2);
     assert_eq!(read.trials[0].checks[0].tests_run, Some(1));
     assert_eq!(read.trials[1].checks[0].tests_run, Some(0));
-    assert_eq!(read.trials[1].outcome, context_yield::trial::Outcome::Error);
+    assert_eq!(read.trials[1].outcome, contextaudit::trial::Outcome::Error);
 }
 
 #[test]
@@ -373,7 +373,7 @@ fn oversized_jsonl_record_is_rejected_with_bounded_error() {
     let dir = current();
     std::fs::write(
         dir.path().join("trials.jsonl"),
-        vec![b' '; context_yield::artifacts::compat::MAX_RECORD_BYTES as usize + 1],
+        vec![b' '; contextaudit::artifacts::compat::MAX_RECORD_BYTES as usize + 1],
     )
     .unwrap();
     assert!(
@@ -389,7 +389,7 @@ fn oversized_envelope_is_rejected_with_bounded_error() {
     let dir = current();
     std::fs::write(
         dir.path().join("manifest.json"),
-        vec![b' '; context_yield::artifacts::compat::MAX_ENVELOPE_BYTES as usize + 1],
+        vec![b' '; contextaudit::artifacts::compat::MAX_ENVELOPE_BYTES as usize + 1],
     )
     .unwrap();
     assert!(
@@ -436,7 +436,7 @@ fn mixed_trial_digests_are_rejected_even_with_same_manifest_identity() {
     let path = dir.path().join("trials.jsonl");
     let original = std::fs::read_to_string(&path).unwrap();
     let mut record: TrialRecord = serde_json::from_str(&original).unwrap();
-    record.variant = context_yield::variant::Variant::Candidate;
+    record.variant = contextaudit::variant::Variant::Candidate;
     record.grading_digest = "d".repeat(64);
     std::fs::write(
         path,

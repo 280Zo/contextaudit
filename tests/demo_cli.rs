@@ -1,12 +1,12 @@
 use assert_cmd::Command;
 use clap::Parser;
-use context_yield::cli::{Cli, Command as CliCommand};
-use context_yield::demo::BANNER;
-use context_yield::demo::fixtures::DemoCase;
+use contextaudit::cli::{Cli, Command as CliCommand};
+use contextaudit::demo::BANNER;
+use contextaudit::demo::fixtures::DemoCase;
 use predicates::str::contains;
 
 fn bin() -> Command {
-    Command::cargo_bin("context-yield").expect("binary builds")
+    Command::cargo_bin("contextaudit").expect("binary builds")
 }
 
 // Catches a missing demo route or demo incorrectly requiring real-run arguments.
@@ -17,7 +17,7 @@ fn demo_help_and_defaults_are_independent_of_run() {
         .assert()
         .success()
         .stdout(contains("--case"));
-    let CliCommand::Demo(args) = Cli::try_parse_from(["context-yield", "demo"])
+    let CliCommand::Demo(args) = Cli::try_parse_from(["contextaudit", "demo"])
         .unwrap()
         .command
     else {
@@ -28,7 +28,7 @@ fn demo_help_and_defaults_are_independent_of_run() {
     assert_eq!(args.speed, 1.0);
     assert!(!args.paused && !args.plain && args.output.is_none());
     for case in DemoCase::ALL {
-        assert!(Cli::try_parse_from(["context-yield", "demo", "--case", case.as_str()]).is_ok());
+        assert!(Cli::try_parse_from(["contextaudit", "demo", "--case", case.as_str()]).is_ok());
     }
 }
 
@@ -49,10 +49,10 @@ fn demo_rejects_invalid_options_with_usage_exit() {
         bin().arg("demo").args(args).assert().code(2);
     }
     for speed in ["0.1", "20"] {
-        assert!(Cli::try_parse_from(["context-yield", "demo", "--speed", speed]).is_ok());
+        assert!(Cli::try_parse_from(["contextaudit", "demo", "--speed", speed]).is_ok());
     }
     assert!(
-        Cli::try_parse_from(["context-yield", "demo", "--seed", "18446744073709551615"]).is_ok()
+        Cli::try_parse_from(["contextaudit", "demo", "--seed", "18446744073709551615"]).is_ok()
     );
     // assert_cmd has no TTY: pausing must fail instead of hanging on keyboard input.
     bin().args(["demo", "--paused"]).assert().code(2);

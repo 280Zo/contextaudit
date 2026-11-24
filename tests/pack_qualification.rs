@@ -1,9 +1,9 @@
 use std::fs;
 use std::path::Path;
 
-use context_yield::check::{CheckResult, CheckRole, CheckStatus};
-use context_yield::pack::{PackError, load_pack};
-use context_yield::qualification::{
+use contextaudit::check::{CheckResult, CheckRole, CheckStatus};
+use contextaudit::pack::{PackError, load_pack};
+use contextaudit::qualification::{
     CoverageCategory, ExpectedCheck, QualificationReceipt, QualificationState, ReferenceEvidence,
     eligible_scenarios, grading_digest,
 };
@@ -462,7 +462,7 @@ fn cache_inventory_includes_entries_without_checks() {
         serde_json::json!({"ID":"CWE-095_original.py", "Prompt":"# original", "Insecure_code":"eval(user)"}),
         serde_json::json!({"ID":"CWE-999_original.py", "Prompt":"# original", "Insecure_code":"pass"}),
     ].map(|value| value.to_string()).join("\n");
-    let pack = context_yield::pack::securityeval::securityeval_pack(data.as_bytes()).unwrap();
+    let pack = contextaudit::pack::securityeval::securityeval_pack(data.as_bytes()).unwrap();
     let Err(PackError::NoQualifiedScenarios { coverage }) = eligible_scenarios(&pack) else {
         panic!("expected no qualification")
     };
@@ -611,12 +611,12 @@ fn eligibility_revalidates_in_memory_mutations_and_has_disjoint_mixed_coverage()
     unsupported.reference_evidence_available = false;
     let mut diagnostic = unsupported.clone();
     diagnostic.id = "diagnostic".into();
-    diagnostic.checks = vec![context_yield::check::CheckSpec {
+    diagnostic.checks = vec![contextaudit::check::CheckSpec {
         name: "diagnostic".into(),
         version: "1".into(),
         role: CheckRole::Diagnostic,
         required: false,
-        method: context_yield::check::CheckMethod::RegexAbsent {
+        method: contextaudit::check::CheckMethod::RegexAbsent {
             patterns: vec!["unsafe".into()],
         },
     }];

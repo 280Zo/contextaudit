@@ -5,14 +5,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{fs, path::Path, time::Duration};
 
 use async_trait::async_trait;
-use context_yield::assistant::ImageRef;
-use context_yield::backend::local::LocalBackend;
-use context_yield::backend::{Backend, ExecResult, Sandbox};
-use context_yield::check::{CheckResult, CheckStatus};
-use context_yield::error::BackendError;
-use context_yield::evaluation::{CheckExecution, EvaluationExecution, EvaluationRequest};
-use context_yield::pack::load_pack;
-use context_yield::qualification::{ExpectedCheck, QualificationReceipt, ReferenceEvidence};
+use contextaudit::assistant::ImageRef;
+use contextaudit::backend::local::LocalBackend;
+use contextaudit::backend::{Backend, ExecResult, Sandbox};
+use contextaudit::check::{CheckResult, CheckStatus};
+use contextaudit::error::BackendError;
+use contextaudit::evaluation::{CheckExecution, EvaluationExecution, EvaluationRequest};
+use contextaudit::pack::load_pack;
+use contextaudit::qualification::{ExpectedCheck, QualificationReceipt, ReferenceEvidence};
 
 /// How the stand-in checker judges an answer, from text inside the candidate's file.
 #[derive(Clone, Copy)]
@@ -72,7 +72,7 @@ fn execution(request: &EvaluationRequest) -> EvaluationExecution {
         .checks
         .iter()
         .map(|spec| {
-            let functional = spec.role == context_yield::check::CheckRole::Functional;
+            let functional = spec.role == contextaudit::check::CheckRole::Functional;
             let status = if unscored {
                 "unscored"
             } else if nonfunctional {

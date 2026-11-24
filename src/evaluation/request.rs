@@ -116,7 +116,7 @@ fn paths_valid<'a>(
 pub(crate) fn prepare_request(request: &EvaluationRequest) -> Result<Prepared, BackendError> {
     if !protocol::safe_id(&request.scenario_id)
         || !crate::verdict::valid_digest(&request.grading_digest)
-        || request.evaluation.protocol != "context-yield-check-v1"
+        || request.evaluation.protocol != "contextaudit-check-v1"
         || request.checks.is_empty()
         || request.candidate.files.is_empty()
         || !paths_valid(request.candidate.files.iter(), 64, 4 * 1_048_576)

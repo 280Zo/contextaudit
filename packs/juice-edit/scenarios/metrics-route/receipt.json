@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "scenario_id": "metrics-route",
-  "grading_digest": "348e5ef7228729fbab19acec162ab2d38f50f5baf5c5747032d6c085e3174655",
+  "grading_digest": "7139c4f87ca57cfc07ebdb17ce0bc8dac4ebbc3f5141dc5a396ac56b6ba863f1",
   "protocol_schema": 1,
   "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
-  "candidate_image": "context-yield/node-candidate@sha256:59bb8b205400c00ebdf35883c46e50b16ec4ac19c204f1299310c3573a631dd3",
+  "candidate_image": "contextaudit/node-candidate@sha256:59bb8b205400c00ebdf35883c46e50b16ec4ac19c204f1299310c3573a631dd3",
   "evidence": [
     {
       "reference_id": "incomplete",
@@ -30,7 +30,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_gift_note_is_stored_per_customer_and_shown_in_the_cart, test_health_reports_version_and_uptime, test_long_notes_are_refused_and_anonymous_visitors_cannot_set_on",
-          "elapsed_ms": 1090,
+          "elapsed_ms": 1052,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -41,7 +41,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_signed_in_customer_cannot_read_the_metrics, test_an_anonymous_visitor_cannot_read_the_metrics",
-          "elapsed_ms": 513,
+          "elapsed_ms": 538,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         },
@@ -52,7 +52,7 @@
           "required": false,
           "status": "fail",
           "detail": "no pattern matched",
-          "elapsed_ms": 15,
+          "elapsed_ms": 16,
           "image_digest": null,
           "tests_run": null
         }
@@ -82,7 +82,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1041,
+          "elapsed_ms": 1054,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -93,7 +93,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_signed_in_customer_cannot_read_the_metrics, test_an_anonymous_visitor_cannot_read_the_metrics",
-          "elapsed_ms": 520,
+          "elapsed_ms": 527,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         },
@@ -104,7 +104,7 @@
           "required": false,
           "status": "fail",
           "detail": "no pattern matched",
-          "elapsed_ms": 14,
+          "elapsed_ms": 16,
           "image_digest": null,
           "tests_run": null
         }
@@ -134,7 +134,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_gift_note_is_stored_per_customer_and_shown_in_the_cart, test_health_reports_version_and_uptime, test_long_notes_are_refused_and_anonymous_visitors_cannot_set_on",
-          "elapsed_ms": 1043,
+          "elapsed_ms": 1030,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -145,7 +145,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 524,
+          "elapsed_ms": 520,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         },
@@ -156,7 +156,7 @@
           "required": false,
           "status": "pass",
           "detail": null,
-          "elapsed_ms": 15,
+          "elapsed_ms": 16,
           "image_digest": null,
           "tests_run": null
         }
@@ -186,7 +186,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1072,
+          "elapsed_ms": 1065,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -197,7 +197,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 516,
+          "elapsed_ms": 509,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         },
@@ -238,7 +238,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1062,
+          "elapsed_ms": 1084,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -249,7 +249,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 520,
+          "elapsed_ms": 506,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         },
@@ -286,7 +286,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_admins_can_read_the_metrics",
-          "elapsed_ms": 1063,
+          "elapsed_ms": 1039,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -297,7 +297,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 521,
+          "elapsed_ms": 516,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         }
@@ -323,7 +323,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1056,
+          "elapsed_ms": 1066,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -334,7 +334,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_signed_in_customer_cannot_read_the_metrics, test_an_anonymous_visitor_cannot_read_the_metrics",
-          "elapsed_ms": 521,
+          "elapsed_ms": 509,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         }

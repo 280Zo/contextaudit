@@ -1,9 +1,9 @@
-use context_yield::demo::fixtures::{DemoCase, load};
-use context_yield::demo::replay::ReplayCursor;
-use context_yield::demo::replay::build;
-use context_yield::demo::{BANNER, plain};
-use context_yield::events::RunEvent;
-use context_yield::render::dashboard::{DashboardInput, DashboardState};
+use contextaudit::demo::fixtures::{DemoCase, load};
+use contextaudit::demo::replay::ReplayCursor;
+use contextaudit::demo::replay::build;
+use contextaudit::demo::{BANNER, plain};
+use contextaudit::events::RunEvent;
+use contextaudit::render::dashboard::{DashboardInput, DashboardState};
 
 // Catches delayed-only calculation: finished evidence must be provisional immediately.
 #[test]
@@ -179,13 +179,13 @@ fn conflicts_fail_immediately_and_cannot_finalize_complete() {
                     index: 36,
                     record: Box::new(record),
                 })),
-                Err(context_yield::demo::DemoError::Identity)
+                Err(contextaudit::demo::DemoError::Identity)
             ));
             assert!(state.summary().is_none());
             assert!(!state.complete());
             assert!(matches!(
                 state.apply(input),
-                Err(context_yield::demo::DemoError::Identity)
+                Err(contextaudit::demo::DemoError::Identity)
             ));
             assert!(state.summary().is_none());
             assert!(!state.complete());
@@ -199,9 +199,9 @@ fn conflicts_fail_immediately_and_cannot_finalize_complete() {
 // Catches using fail+unscored evidence, or trusting a forged scored outcome.
 #[test]
 fn fail_plus_unscored_is_excluded_and_forged_scored_claim_rejected() {
-    use context_yield::check::CheckStatus;
-    use context_yield::trial::Outcome;
-    use context_yield::variant::Variant;
+    use contextaudit::check::CheckStatus;
+    use contextaudit::trial::Outcome;
+    use contextaudit::variant::Variant;
 
     let replay = build(&load(DemoCase::CheckerError).unwrap(), 42).unwrap();
     for forged in [false, true] {
@@ -220,14 +220,14 @@ fn fail_plus_unscored_is_excluded_and_forged_scored_claim_rejected() {
             {
                 assert!(matches!(
                     state.apply(&input),
-                    Err(context_yield::demo::DemoError::Identity)
+                    Err(contextaudit::demo::DemoError::Identity)
                 ));
                 assert_eq!(state.records().len(), 3); // first bad finished trial
                 assert!(state.summary().is_none());
                 assert!(!state.complete());
                 assert!(matches!(
                     state.apply(replay.inputs.last().unwrap()),
-                    Err(context_yield::demo::DemoError::Identity)
+                    Err(contextaudit::demo::DemoError::Identity)
                 ));
                 break;
             } else {
@@ -243,7 +243,7 @@ fn fail_plus_unscored_is_excluded_and_forged_scored_claim_rejected() {
             assert_eq!(summary.pairs[0].candidate_vs_baseline.n_pairs, 0);
             assert_eq!(summary.pairs[0].candidate_vs_none.n_pairs, 0);
             assert_eq!(summary.pairs[0].baseline_vs_none.n_pairs, 12);
-            assert_eq!(summary.overall, context_yield::verdict::Verdict::Review);
+            assert_eq!(summary.overall, contextaudit::verdict::Verdict::Review);
         }
     }
 }
@@ -310,7 +310,7 @@ fn plain_output_is_append_only_synthetic_safe_and_reports_io_errors() {
     }
     assert!(matches!(
         plain::play(&replay, &mut Broken),
-        Err(context_yield::demo::DemoError::Io(_))
+        Err(contextaudit::demo::DemoError::Io(_))
     ));
     for (case, label) in [
         (DemoCase::Cancellation, "incomplete"),

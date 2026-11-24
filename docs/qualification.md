@@ -2,14 +2,14 @@
 
 A scenario is only used in a run once it has a **receipt**: a small file that
 says its independent checks gave the right verdict on five answers whose
-quality is already known. `context-yield pack qualify` produces that file.
+quality is already known. `contextaudit pack qualify` produces that file.
 
 ## Run it
 
 ```
 docker pull <each image the command asks for>   # once; nothing is downloaded for you
-context-yield pack qualify path/to/pack
-context-yield pack qualify path/to/pack --scenario cwe-089-order-search
+contextaudit pack qualify path/to/pack
+contextaudit pack qualify path/to/pack --scenario cwe-089-order-search
 ```
 
 The command uses Docker. Before it runs anything it checks that Docker answers

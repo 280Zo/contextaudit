@@ -37,7 +37,7 @@ impl Backend for LocalBackend {
 
     async fn acquire(&self, _image: &ImageRef) -> Result<Box<dyn Sandbox>, BackendError> {
         let dir = tempfile::Builder::new()
-            .prefix("context-yield-")
+            .prefix("contextaudit-")
             .tempdir()
             .map_err(|source| BackendError::Io {
                 op: "create temporary folder",

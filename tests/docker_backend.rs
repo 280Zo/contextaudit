@@ -7,14 +7,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bollard::Docker;
 use bollard::query_parameters::ListContainersOptionsBuilder;
-use context_yield::assistant::mock::MockAssistant;
-use context_yield::assistant::{Assistant, Invocation, StagedFile};
-use context_yield::backend::{Backend, build_backend};
-use context_yield::cli::BackendKind;
-use context_yield::pack::{Provenance, Scenario, ScenarioKind};
+use contextaudit::assistant::mock::MockAssistant;
+use contextaudit::assistant::{Assistant, Invocation, StagedFile};
+use contextaudit::backend::{Backend, build_backend};
+use contextaudit::cli::BackendKind;
+use contextaudit::pack::{Provenance, Scenario, ScenarioKind};
 
 const GOOD: &str = "cursor.execute(\"SELECT * FROM t WHERE id = %s\", (uid,))";
-const LABEL: &str = "context-yield.run";
+const LABEL: &str = "contextaudit.run";
 
 fn run_id(name: &str) -> String {
     let nanos = SystemTime::now()

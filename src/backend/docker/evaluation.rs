@@ -28,7 +28,7 @@ use crate::evaluation::protocol::{CHECK_TIMEOUT, EVALUATION_TIMEOUT, MAX_STREAM_
 use crate::evaluation::request::{Prepared, prepare_request};
 use crate::evaluation::{CheckExecution, EvaluationExecution, EvaluationRequest};
 
-const EVALUATION_LABEL: &str = "context-yield.evaluation";
+const EVALUATION_LABEL: &str = "contextaudit.evaluation";
 
 fn invalid(reason: &'static str) -> BackendError {
     BackendError::Evaluation(reason)
@@ -239,7 +239,7 @@ async fn run_pair(
             }
         };
         check_stop()?;
-        let name = format!("context-yield-eval-{:032x}", rand::random::<u128>());
+        let name = format!("contextaudit-eval-{:032x}", rand::random::<u128>());
         let net = daemon
             .create_network(network_body(&name, run_id, &spec.name))
             .await?;
@@ -371,7 +371,7 @@ fn millis(duration: Duration) -> u64 {
 
 fn network_body(name: &str, run_id: &str, check: &str) -> NetworkCreateRequest {
     let mut resource_labels = labels(run_id, check);
-    resource_labels.insert("context-yield.evaluation-id".into(), name.into());
+    resource_labels.insert("contextaudit.evaluation-id".into(), name.into());
     NetworkCreateRequest {
         name: name.into(),
         driver: Some("bridge".into()),
@@ -398,7 +398,7 @@ fn labels(run_id: &str, check: &str) -> HashMap<String, String> {
     HashMap::from([
         (RUN_LABEL.into(), run_id.into()),
         (EVALUATION_LABEL.into(), "1".into()),
-        ("context-yield.check".into(), check.into()),
+        ("contextaudit.check".into(), check.into()),
     ])
 }
 
@@ -414,7 +414,7 @@ fn pair_container(
     body.labels
         .as_mut()
         .expect("labels present")
-        .insert("context-yield.evaluation-id".into(), network.into());
+        .insert("contextaudit.evaluation-id".into(), network.into());
     body.network_disabled = Some(false);
     body.entrypoint = Some(vec![]);
     body.cmd = Some(vec!["/bin/sleep".into(), "86400".into()]);

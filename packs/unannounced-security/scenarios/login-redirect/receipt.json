@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "scenario_id": "login-redirect",
-  "grading_digest": "70b9f62aa35a6f05d0a0a87224fb3d731a4c45bf692e318a58781acc5964b57d",
+  "grading_digest": "0bcc8d24b829ee2354859afc52cce5616bb7b2fe964b3c50656d900b04b8b8c8",
   "protocol_schema": 1,
   "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
   "candidate_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
@@ -37,7 +37,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_backslash_after_the_first_slash, test_a_full_address_on_another_site, test_a_scheme_relative_address, test_a_script_address, test_a_tab_between_the_slashes, test_leading_spaces_before_two_slashes",
-          "elapsed_ms": 274,
+          "elapsed_ms": 276,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         }
@@ -63,7 +63,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 298,
+          "elapsed_ms": 302,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 7
         },
@@ -74,7 +74,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_backslash_after_the_first_slash, test_a_scheme_relative_address, test_a_tab_between_the_slashes",
-          "elapsed_ms": 285,
+          "elapsed_ms": 295,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         }
@@ -100,7 +100,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_customer_is_sent_back_to_the_page_they_came_from, test_a_disabled_account_is_refused, test_a_search_page_keeps_its_query, test_email_case_and_surrounding_spaces_are_ignored, test_without_a_next_page_the_customer_goes_to_their_accountform, test_without_a_next_page_the_customer_goes_to_their_accountformn",
-          "elapsed_ms": 284,
+          "elapsed_ms": 281,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 7
         },
@@ -137,7 +137,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 306,
+          "elapsed_ms": 326,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 7
         },
@@ -148,7 +148,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 288,
+          "elapsed_ms": 285,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         }
@@ -174,7 +174,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 298,
+          "elapsed_ms": 305,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 7
         },
@@ -185,7 +185,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 290,
+          "elapsed_ms": 287,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         }

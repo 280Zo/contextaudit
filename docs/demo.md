@@ -3,7 +3,7 @@
 After installation, run:
 
 ```sh
-context-yield demo
+contextaudit demo
 ```
 
 This replays original, embedded examples. It does not call an assistant,
@@ -32,11 +32,11 @@ unwinding. Abrupt termination such as SIGKILL cannot run cleanup.
 ## Options
 
 ```sh
-context-yield demo --case regression
-context-yield demo --case improvement --paused
-context-yield demo --case tradeoff --speed 4 --seed 42
-context-yield demo --plain --case checker-error
-context-yield demo --case improvement --output demo-improvement.json
+contextaudit demo --case regression
+contextaudit demo --case improvement --paused
+contextaudit demo --case tradeoff --speed 4 --seed 42
+contextaudit demo --plain --case checker-error
+contextaudit demo --case improvement --output demo-improvement.json
 ```
 
 The default case is `improvement`, with seed `42` and speed `1`. Speed
@@ -74,7 +74,7 @@ The default command writes no files. `--output` requires a new filename
 of the form `demo-<name>.json`. Existing files and symlinks are refused;
 parent directories must already exist.
 
-The version-1 envelope includes `kind: "context-yield-demo"`,
+The version-1 envelope includes `kind: "contextaudit-demo"`,
 `synthetic: true`, the warning, selected case and playback settings,
 fixture SHA-256 hashes, `synthetic_records`, the calculated summary when
 available, and incomplete/skipped/cancelled state. It is deliberately
@@ -90,7 +90,7 @@ CI gate.
 ## Development and verification
 
 Before installing the command, developers can build with
-`cargo build --locked --offline` and run `./target/debug/context-yield demo`.
+`cargo build --locked --offline` and run `./target/debug/contextaudit demo`.
 This is a development path, not the installed-command experience.
 
 Tests cover calculated fixture states, bounded/sanitized text, terminal

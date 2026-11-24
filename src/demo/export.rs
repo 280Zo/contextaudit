@@ -74,7 +74,7 @@ pub fn write(
         return Err(DemoError::InvalidFixture);
     }
     let envelope = Envelope {
-        kind: "context-yield-demo",
+        kind: "contextaudit-demo",
         schema: 1,
         synthetic: true,
         warning: BANNER,

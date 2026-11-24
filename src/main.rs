@@ -3,15 +3,15 @@
 use std::io::IsTerminal;
 
 use clap::Parser;
-use context_yield::cli::{
+use contextaudit::cli::{
     BackendKind, Cli, Command, DemoArgs, DownloadablePack, FetchArgs, PackCommand, QualifyArgs,
     RunArgs,
 };
-use context_yield::credentials::{self, Credential};
-use context_yield::error::{ExitCode, RunError};
-use context_yield::pack::securityeval::{self, FetchOutcome};
-use context_yield::render::plain::PlainRenderer;
-use context_yield::runner::RunOptions;
+use contextaudit::credentials::{self, Credential};
+use contextaudit::error::{ExitCode, RunError};
+use contextaudit::pack::securityeval::{self, FetchOutcome};
+use contextaudit::render::plain::PlainRenderer;
+use contextaudit::runner::RunOptions;
 use tokio_util::sync::CancellationToken;
 
 fn main() -> std::process::ExitCode {
@@ -44,11 +44,11 @@ fn main() -> std::process::ExitCode {
 }
 
 fn demo(args: DemoArgs) -> ExitCode {
-    match context_yield::demo::run(args.into()) {
+    match contextaudit::demo::run(args.into()) {
         Ok(()) => ExitCode::Ok,
         Err(error) => {
-            eprintln!("{} | {error}", context_yield::demo::BANNER);
-            if matches!(error, context_yield::demo::DemoError::Usage(_)) {
+            eprintln!("{} | {error}", contextaudit::demo::BANNER);
+            if matches!(error, contextaudit::demo::DemoError::Usage(_)) {
                 ExitCode::Usage
             } else {
                 ExitCode::RunError
@@ -91,9 +91,9 @@ async fn qualify(args: QualifyArgs) -> ExitCode {
         chrono::Utc::now().format("%Y%m%dT%H%M%SZ"),
         rand::random::<u16>()
     );
-    let backend = context_yield::backend::build_backend(BackendKind::Docker, &run_id, 0);
+    let backend = contextaudit::backend::build_backend(BackendKind::Docker, &run_id, 0);
     let outcome = tokio::select! {
-        result = context_yield::qualify::qualify(&args, backend.as_ref()) => Some(result),
+        result = contextaudit::qualify::qualify(&args, backend.as_ref()) => Some(result),
         _ = tokio::signal::ctrl_c() => None,
     };
     match outcome {
@@ -163,7 +163,7 @@ async fn run(args: RunArgs) -> ExitCode {
         while let Some(event) = rx.recv().await {
             // All-skipped coverage is rendered with the configuration error on
             // stderr below, using the report carried by that same error.
-            if matches!(&event, context_yield::events::RunEvent::Coverage { report } if report.qualified == 0)
+            if matches!(&event, contextaudit::events::RunEvent::Coverage { report } if report.qualified == 0)
             {
                 continue;
             }
@@ -173,7 +173,7 @@ async fn run(args: RunArgs) -> ExitCode {
         renderer
     });
 
-    let result = context_yield::runner::run_with(&args, tx, cancel, &options).await;
+    let result = contextaudit::runner::run_with(&args, tx, cancel, &options).await;
     let renderer = render.await;
     match result {
         Ok(result) => {
@@ -183,12 +183,12 @@ async fn run(args: RunArgs) -> ExitCode {
             result.exit_code(args.blocking)
         }
         Err(err) => {
-            if let RunError::Pack(context_yield::error::PackError::NoQualifiedScenarios {
+            if let RunError::Pack(contextaudit::error::PackError::NoQualifiedScenarios {
                 coverage,
             }) = &err
             {
                 let mut renderer = PlainRenderer::new(std::io::stderr());
-                let _ = renderer.event(&context_yield::events::RunEvent::Coverage {
+                let _ = renderer.event(&contextaudit::events::RunEvent::Coverage {
                     report: coverage.clone(),
                 });
             }

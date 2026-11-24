@@ -25,7 +25,7 @@ impl Setup {
             std::fs::create_dir_all(&folder).unwrap();
             std::fs::write(folder.join("CLAUDE.md"), format!("# {variant}\n")).unwrap();
         }
-        std::fs::create_dir_all(dir.path().join("home/.config/context-yield")).unwrap();
+        std::fs::create_dir_all(dir.path().join("home/.config/contextaudit")).unwrap();
         std::fs::create_dir_all(dir.path().join("home/.claude")).unwrap();
         Self { dir }
     }
@@ -42,7 +42,7 @@ impl Setup {
 
     fn config(&self, mode: u32) {
         self.private_file(
-            ".config/context-yield/config.toml",
+            ".config/contextaudit/config.toml",
             &format!("[claude-code]\napi_key = \"{KEY}\"\n"),
             mode,
         );
@@ -64,7 +64,7 @@ impl Setup {
     }
 
     fn run(&self) -> Command {
-        let mut command = Command::cargo_bin("context-yield").expect("binary builds");
+        let mut command = Command::cargo_bin("contextaudit").expect("binary builds");
         command
             .args(["run", "--assistant", "claude-code", "--pack"])
             .arg(
@@ -134,7 +134,7 @@ fn nothing_configured_lists_every_way_to_fix_it_with_this_machines_config_path()
         .get_output()
         .clone();
     let text = everything(&output);
-    assert!(text.contains(".config/context-yield/config.toml"), "{text}");
+    assert!(text.contains(".config/contextaudit/config.toml"), "{text}");
     assert!(setup.nothing_was_written());
 }
 
@@ -198,7 +198,7 @@ fn a_private_config_key_is_used_and_named_but_never_shown() {
         .assert()
         .failure()
         .stderr(contains(
-            "Claude credential: an API key from your context-yield config file",
+            "Claude credential: an API key from your contextaudit config file",
         ))
         .stderr(contains("Docker is not available"))
         .get_output()

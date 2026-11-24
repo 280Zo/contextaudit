@@ -11,10 +11,10 @@ use std::time::Duration;
 use bollard::Docker;
 use bollard::models::{ContainerCreateBody, HostConfig};
 use bollard::query_parameters::{ListContainersOptionsBuilder, LogsOptionsBuilder};
-use context_yield::assistant::{ImageRef, Invocation, StagedFile};
-use context_yield::backend::docker::DockerBackend;
-use context_yield::backend::{Backend, Sandbox};
-use context_yield::local_model::LocalModel;
+use contextaudit::assistant::{ImageRef, Invocation, StagedFile};
+use contextaudit::backend::docker::DockerBackend;
+use contextaudit::backend::{Backend, Sandbox};
+use contextaudit::local_model::LocalModel;
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 
@@ -121,8 +121,8 @@ impl Upstream {
 #[tokio::test]
 #[ignore = "needs Docker and locally built OpenCode image; fake model only"]
 async fn opencode_loads_agents_natively_and_reports_real_json_usage() {
-    use context_yield::assistant::Assistant;
-    use context_yield::assistant::opencode::OpenCodeAssistant;
+    use contextaudit::assistant::Assistant;
+    use contextaudit::assistant::opencode::OpenCodeAssistant;
     let server = Upstream::start();
     let (id, backend) = backend(&server);
     let mut assistant = OpenCodeAssistant::new(Some("fake:latest")).unwrap();
@@ -137,7 +137,7 @@ async fn opencode_loads_agents_natively_and_reports_real_json_usage() {
         .await
         .unwrap();
     let mut scenario =
-        context_yield::pack::load_pack(std::path::Path::new("packs/information-security"))
+        contextaudit::pack::load_pack(std::path::Path::new("packs/information-security"))
             .unwrap()
             .scenarios
             .remove(0);
@@ -147,7 +147,7 @@ async fn opencode_loads_agents_natively_and_reports_real_json_usage() {
     let mut staged = assistant.stage_files(&scenario);
     staged.push(StagedFile {
         rel_path: "AGENTS.md".into(),
-        contents: b"CONTEXT-YIELD-AGENTS-SENTINEL: return plain text only.".to_vec(),
+        contents: b"CONTEXTAUDIT-AGENTS-SENTINEL: return plain text only.".to_vec(),
     });
     sandbox.put_files(&staged).await.unwrap();
     let result = sandbox
@@ -220,7 +220,7 @@ async fn opencode_loads_agents_natively_and_reports_real_json_usage() {
     );
     let seen_context = bodies
         .iter()
-        .any(|body| body.to_string().contains("CONTEXT-YIELD-AGENTS-SENTINEL"));
+        .any(|body| body.to_string().contains("CONTEXTAUDIT-AGENTS-SENTINEL"));
     assert!(seen_context, "OpenCode did not load AGENTS.md");
     assert!(
         bodies.iter().any(|body| body["messages"]
@@ -290,7 +290,7 @@ async fn probe(sandbox: &mut Box<dyn Sandbox>, plan: Value) -> Value {
 
 async fn containers(id: &str) -> Vec<String> {
     let docker = Docker::connect_with_local_defaults().unwrap();
-    let filters = HashMap::from([("label", vec![format!("context-yield.run={id}")])]);
+    let filters = HashMap::from([("label", vec![format!("contextaudit.run={id}")])]);
     docker
         .list_containers(Some(
             ListContainersOptionsBuilder::default()
@@ -368,7 +368,7 @@ async fn negative_control_an_unprotected_container_reaches_the_fake_server() {
         cmd: Some(vec!["node".into(), "-e".into(), "require('http').get({host:'127.0.0.1',port:Number(process.env.TEST_PORT),path:'/api/tags'},r=>{console.log(r.statusCode);r.resume()}).on('error',()=>process.exit(1))".into()]),
         env: Some(vec![format!("TEST_PORT={}", server.port)]),
         user: Some("65534:65534".into()),
-        labels: Some(HashMap::from([("context-yield.run".into(), id.clone())])),
+        labels: Some(HashMap::from([("contextaudit.run".into(), id.clone())])),
         host_config: Some(HostConfig { network_mode: Some("host".into()), cap_drop: Some(vec!["ALL".into()]),
             security_opt: Some(vec!["no-new-privileges".into()]), readonly_rootfs: Some(true),
             memory: Some(128 * 1024 * 1024), memory_swap: Some(128 * 1024 * 1024), pids_limit: Some(64),

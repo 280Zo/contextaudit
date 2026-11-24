@@ -1,9 +1,9 @@
 use std::time::Duration;
 
-use context_yield::backend::ExecResult;
-use context_yield::check::{CheckMethod, CheckRole, CheckSpec, CheckStatus};
-use context_yield::evaluation::CheckExecution;
-use context_yield::evaluation::protocol::{
+use contextaudit::backend::ExecResult;
+use contextaudit::check::{CheckMethod, CheckRole, CheckSpec, CheckStatus};
+use contextaudit::evaluation::CheckExecution;
+use contextaudit::evaluation::protocol::{
     CommandRequest, MAX_REQUEST_BYTES, MAX_STREAM_BYTES, decode_result, validate_argv,
     validate_check,
 };

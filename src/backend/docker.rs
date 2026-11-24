@@ -25,7 +25,7 @@ use super::{Backend, CappedBuf, ExecResult, Sandbox, check_rel_path};
 use crate::assistant::{ImageRef, Invocation, StagedFile};
 use crate::error::BackendError;
 
-pub const RUN_LABEL: &str = "context-yield.run";
+pub const RUN_LABEL: &str = "contextaudit.run";
 pub const MAX_PREWARM: usize = 10;
 const WORK_DIR: &str = "/work";
 const USER: &str = "65534:65534";
@@ -715,8 +715,8 @@ mod tests {
         let id = format!("sha256:{HEX}");
         for (tag, repo) in [
             (
-                "context-yield/claude-code:2.1.308",
-                "context-yield/claude-code",
+                "contextaudit/claude-code:2.1.308",
+                "contextaudit/claude-code",
             ),
             ("tool", "tool"),
             ("localhost:5000/team/tool:2", "localhost:5000/team/tool"),

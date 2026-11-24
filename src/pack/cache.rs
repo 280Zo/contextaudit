@@ -6,15 +6,15 @@ use std::path::{Path, PathBuf};
 use crate::error::PackError;
 
 /// Environment variable that overrides the cache root.
-pub const HOME_ENV: &str = "CONTEXT_YIELD_HOME";
-const APP_DIR: &str = "context-yield";
+pub const HOME_ENV: &str = "CONTEXTAUDIT_HOME";
+const APP_DIR: &str = "contextaudit";
 
 /// The cache root, created (mode 0700 on unix) when missing.
 ///
-/// `$CONTEXT_YIELD_HOME` if set; else `$XDG_DATA_HOME/context-yield`,
-/// falling back to `~/.local/share/context-yield` on Linux;
-/// `~/Library/Application Support/context-yield` on macOS;
-/// `%LOCALAPPDATA%\context-yield` on Windows.
+/// `$CONTEXTAUDIT_HOME` if set; else `$XDG_DATA_HOME/contextaudit`,
+/// falling back to `~/.local/share/contextaudit` on Linux;
+/// `~/Library/Application Support/contextaudit` on macOS;
+/// `%LOCALAPPDATA%\contextaudit` on Windows.
 pub fn cache_root() -> Result<PathBuf, PackError> {
     let root = cache_root_from(|name| std::env::var_os(name))?;
     ensure_dir(&root)?;
@@ -113,16 +113,16 @@ mod tests {
     #[test]
     fn linux_uses_xdg_then_home() {
         let xdg = cache_root_from(env(&[("XDG_DATA_HOME", "/tmp/xdg"), ("HOME", "/home/u")]));
-        assert_eq!(xdg.unwrap(), PathBuf::from("/tmp/xdg/context-yield"));
+        assert_eq!(xdg.unwrap(), PathBuf::from("/tmp/xdg/contextaudit"));
         let relative = cache_root_from(env(&[("XDG_DATA_HOME", "rel"), ("HOME", "/home/u")]));
         assert_eq!(
             relative.unwrap(),
-            PathBuf::from("/home/u/.local/share/context-yield")
+            PathBuf::from("/home/u/.local/share/contextaudit")
         );
         let home = cache_root_from(env(&[("HOME", "/home/u")]));
         assert_eq!(
             home.unwrap(),
-            PathBuf::from("/home/u/.local/share/context-yield")
+            PathBuf::from("/home/u/.local/share/contextaudit")
         );
         assert!(matches!(
             cache_root_from(env(&[])),

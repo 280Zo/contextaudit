@@ -25,7 +25,7 @@ fn fixture(baseline: &str, candidate: &str) -> TempDir {
 #[test]
 fn docker_unavailable_fails_fast() {
     let dir = fixture(PLAIN, SECURE);
-    let mut cmd = Command::cargo_bin("context-yield").unwrap();
+    let mut cmd = Command::cargo_bin("contextaudit").unwrap();
     let assert = cmd
         .env("DOCKER_HOST", "unix:///nonexistent.sock")
         .args(["run", "--assistant", "mock=aware", "--pack"])

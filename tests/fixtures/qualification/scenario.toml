@@ -34,7 +34,7 @@ candidate_argv = ["/usr/local/bin/python3", "-I", "/candidate/service.py"]
 driver_files = ["driver.py"]
 checker_files = ["checker.py"]
 target_file = "candidate.py"
-protocol = "context-yield-check-v1"
+protocol = "contextaudit-check-v1"
 check_config = { behavior = { tests_run = 3 }, outcome = { tests_run = 2 } }
 
 [provenance]

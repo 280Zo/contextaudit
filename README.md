@@ -1,7 +1,7 @@
-# context-yield
+# contextaudit
 
 <p align="center">
-  <img src="assets/context-yield-logo.png" alt="context-yield logo" width="480">
+  <img src="assets/contextaudit-logo.png" alt="contextaudit logo" width="480">
 </p>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
@@ -12,7 +12,7 @@
 
 Measures the real value of your context files, in isolation, with the assistants and logins you already use.
 
-context-yield checks whether an AI coding-assistant context file such as AGENTS.md or CLAUDE.md actually helps. It runs the same tasks three ways: with no context file, with the file you have now, and with a new version you want to try. Each trial runs in its own isolated container, and the tool compares pass rate, tokens, cost and time across the three runs so you can see what the new file changes.
+contextaudit checks whether an AI coding-assistant context file such as AGENTS.md or CLAUDE.md actually helps. It runs the same tasks three ways: with no context file, with the file you have now, and with a new version you want to try. Each trial runs in its own isolated container, and the tool compares pass rate, tokens, cost and time across the three runs so you can see what the new file changes.
 
 This is early work in progress. The runner, the starter scenario pack and plain terminal output work today. Real assistant adapters and the dashboard are still being built.
 
@@ -36,14 +36,14 @@ You need a Rust toolchain. From the repository root, build a release binary:
 cargo build --locked --release
 ```
 
-The binary is `./target/release/context-yield`. You can also build and run in one step with `cargo run --locked -- run ...`, passing the same arguments you would give the binary after `--`.
+The binary is `./target/release/contextaudit`. You can also build and run in one step with `cargo run --locked -- run ...`, passing the same arguments you would give the binary after `--`.
 
 ## Quick start
 
 Put the context file you use now in one folder and the version you want to try in another, then run this from the repository root:
 
 ```sh
-./target/release/context-yield run --assistant mock --pack packs/information-security --baseline <dir> --candidate <dir> --trials 2
+./target/release/contextaudit run --assistant mock --pack packs/information-security --baseline <dir> --candidate <dir> --trials 2
 ```
 
 `packs/information-security` is a path relative to the repository root, so run from there or give the full path to that folder.
@@ -76,7 +76,7 @@ Test packs supply the tasks and checks used to compare context files. Informatio
 Licensing requires the dataset to be fetched separately and cached for reuse:
 
 ```sh
-./target/release/context-yield pack fetch securityeval
+./target/release/contextaudit pack fetch securityeval
 ```
 
 Once it is downloaded, pass `--pack securityeval` to `run`.

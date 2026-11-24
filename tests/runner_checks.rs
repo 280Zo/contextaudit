@@ -3,12 +3,12 @@
 //! that the run turns their results into outcomes, comparisons and verdicts.
 use std::fs;
 
-use context_yield::artifacts::compat::{ReadRun, read_run};
-use context_yield::cli::{BackendKind, RunArgs};
-use context_yield::error::{ExitCode, RunError};
-use context_yield::events::RunEvent;
-use context_yield::runner::{RunOptions, RunResult, run, run_with_backend};
-use context_yield::verdict::Verdict;
+use contextaudit::artifacts::compat::{ReadRun, read_run};
+use contextaudit::cli::{BackendKind, RunArgs};
+use contextaudit::error::{ExitCode, RunError};
+use contextaudit::events::RunEvent;
+use contextaudit::runner::{RunOptions, RunResult, run, run_with_backend};
+use contextaudit::verdict::Verdict;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -97,8 +97,8 @@ async fn a_context_file_that_makes_answers_safer_is_judged_better() {
         "counts {:?}; first trial: {first_row}",
         result.summary.counts
     );
-    let rate = &pair.candidate_vs_baseline.measures[&context_yield::measure::MeasureId::PassRate];
-    assert_eq!(rate.change, context_yield::measure::Change::Better);
+    let rate = &pair.candidate_vs_baseline.measures[&contextaudit::measure::MeasureId::PassRate];
+    assert_eq!(rate.change, contextaudit::measure::Change::Better);
     assert_ne!(pair.verdict, Verdict::Regression);
     assert_eq!(result.summary.counts.pass, 10);
     assert_eq!(result.summary.counts.fail, 20);

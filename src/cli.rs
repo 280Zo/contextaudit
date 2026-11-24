@@ -13,7 +13,7 @@ const MAX_MARGIN_PERCENT: f64 = 10_000.0;
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "context-yield",
+    name = "contextaudit",
     version,
     about = "Measures the real value of your context files, in isolation, with the assistants and logins you already use."
 )]
@@ -138,7 +138,7 @@ pub struct RunArgs {
     #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u32).range(1..=1000))]
     pub trials: u32,
     /// Folder for run artifacts.
-    #[arg(long, default_value = "./context-yield-runs")]
+    #[arg(long, default_value = "./contextaudit-runs")]
     pub output: PathBuf,
     /// Where trials execute.
     #[arg(long, value_enum, default_value_t = BackendKind::Docker)]

@@ -62,12 +62,12 @@ wrong-fix-4 = { functional = "pass", domain = "fail" }
 
 [evaluation]
 checker_image = { name = "python", digest = "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5" }
-candidate_image = { name = "context-yield/node-candidate", digest = "sha256:59bb8b205400c00ebdf35883c46e50b16ec4ac19c204f1299310c3573a631dd3" }
+candidate_image = { name = "contextaudit/node-candidate", digest = "sha256:59bb8b205400c00ebdf35883c46e50b16ec4ac19c204f1299310c3573a631dd3" }
 candidate_argv = ["/usr/local/bin/node", "/candidate/service.mjs"]
 driver_files = ["operations.mjs"]
 checker_files = ["test_functional.py", "test_domain.py"]
 target_file = "project/server.ts"
-protocol = "context-yield-check-v1"
+protocol = "contextaudit-check-v1"
 runtime = "node"
 check_config = { functional = { module = "test_functional", tests_run = 6 }, domain = { module = "test_domain", tests_run = 4 } }
 

@@ -11,14 +11,14 @@ pinned versions in `package.json` and locked with integrity hashes in
 ```fish
 docker run --rm -v "$PWD/checkers/node/image:/w" -w /w node:22-alpine \
   npm install --save-exact --package-lock-only --ignore-scripts express@4 serve-index@1 zod@3
-docker build -t context-yield/node-candidate:1 checkers/node/image
-docker image inspect --format '{{.Id}}' context-yield/node-candidate:1
+docker build -t contextaudit/node-candidate:1 checkers/node/image
+docker image inspect --format '{{.Id}}' contextaudit/node-candidate:1
 ```
 
 Scenarios pin the image by that id:
 
 ```toml
-candidate_image = { name = "context-yield/node-candidate", digest = "sha256:..." }
+candidate_image = { name = "contextaudit/node-candidate", digest = "sha256:..." }
 ```
 
 A rebuild produces a new id. Every scenario that pins the old id must then be

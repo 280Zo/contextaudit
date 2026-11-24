@@ -1,6 +1,6 @@
 use std::sync::OnceLock;
 
-use context_yield::demo::web;
+use contextaudit::demo::web;
 use serde_json::{Value, json};
 
 fn data() -> &'static Value {
@@ -122,7 +122,7 @@ fn web_errors_skips_and_cancellation_stay_distinct_from_verdicts() {
 // Catches closing-script injection when embedding JSON into a standalone page.
 #[test]
 fn embedded_json_cannot_break_out_of_its_inert_script_element() {
-    let template = "<script type=\"application/json\">__CONTEXT_YIELD_DATA__</script>";
+    let template = "<script type=\"application/json\">__CONTEXTAUDIT_DATA__</script>";
     let payload = json!({ "schema": 1, "synthetic": true, "text": "</script><script>alert('bad')</script>&\u{2028}\u{2029}" });
     let html = web::render(template, &payload).unwrap();
     assert_eq!(html.matches("</script>").count(), 1);
@@ -136,6 +136,6 @@ fn embedded_json_cannot_break_out_of_its_inert_script_element() {
     assert!(!body.contains('<') && !body.contains('&'));
     assert_eq!(serde_json::from_str::<Value>(body).unwrap(), payload);
     assert!(web::render("missing slot", &payload).is_err());
-    assert!(web::render("__CONTEXT_YIELD_DATA____CONTEXT_YIELD_DATA__", &payload).is_err());
+    assert!(web::render("__CONTEXTAUDIT_DATA____CONTEXTAUDIT_DATA__", &payload).is_err());
     assert!(web::render(template, &json!({"synthetic": false})).is_err());
 }

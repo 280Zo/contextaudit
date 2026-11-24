@@ -4,7 +4,7 @@ Open `index.html` in a browser to explore nine synthetic cases, including
 improvement, regression, checker errors, unsupported coverage and cancellation.
 Use the example buttons or the additional-case menu, then play, pause or step
 through the selected replay. No login, network connection or installed
-context-yield binary is needed.
+contextaudit binary is needed.
 
 All observations are scripted. Comparisons are calculated by the terminal
 demo's Rust replay and statistics code, but no assistant or checker runs.

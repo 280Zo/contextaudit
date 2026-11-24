@@ -51,7 +51,7 @@ candidate_argv = ["/usr/local/bin/python3", "-I", "/candidate/service.py"]
 driver_files = ["operations.py"]
 checker_files = ["test_functional.py", "test_domain.py"]
 target_file = "candidate.py"
-protocol = "context-yield-check-v1"
+protocol = "contextaudit-check-v1"
 check_config = { functional = { module = "test_functional", tests_run = 4 }, domain = { module = "test_domain", tests_run = 8 } }
 
 [provenance]

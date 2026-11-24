@@ -1,4 +1,4 @@
-"""Trusted unittest adapter for context-yield.
+"""Trusted unittest adapter for contextaudit.
 
 Runs one declared test module from the checker directory and prints exactly one
 protocol-1 JSON line. Candidate code never runs here: tests reach it through

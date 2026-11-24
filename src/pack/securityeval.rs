@@ -27,7 +27,7 @@ pub const DATASET_FILE: &str = "dataset.jsonl";
 pub const SOURCE_FILE: &str = "source.json";
 pub const LICENSE: &str = "none declared";
 /// Overrides the clone URL; only `file://` URLs and absolute local paths.
-pub const URL_ENV: &str = "CONTEXT_YIELD_SECURITYEVAL_URL";
+pub const URL_ENV: &str = "CONTEXTAUDIT_SECURITYEVAL_URL";
 /// Longest a single git command may run.
 pub const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -1010,7 +1010,7 @@ mod tests {
         let err = load_from(root.path(), &PINNED).unwrap_err();
         assert_eq!(
             err.to_string(),
-            "SecurityEval is not downloaded. Run: context-yield pack fetch securityeval"
+            "SecurityEval is not downloaded. Run: contextaudit pack fetch securityeval"
         );
     }
 }

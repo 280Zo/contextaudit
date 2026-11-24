@@ -1,11 +1,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use context_yield::cli::{BackendKind, RunArgs};
-use context_yield::error::RunError;
-use context_yield::events::RunEvent;
-use context_yield::runner::{RunOptions, RunResult, run_with_backend};
-use context_yield::variant::Variant;
+use contextaudit::cli::{BackendKind, RunArgs};
+use contextaudit::error::RunError;
+use contextaudit::events::RunEvent;
+use contextaudit::runner::{RunOptions, RunResult, run_with_backend};
+use contextaudit::variant::Variant;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -115,15 +115,15 @@ async fn writes_one_row_per_trial() {
         manifest["coverage"]["scenarios"].as_array().unwrap().len(),
         5
     );
-    let context_yield::artifacts::compat::ReadRun::Current(read) =
-        context_yield::artifacts::compat::read_run(&result.run_dir).unwrap()
+    let contextaudit::artifacts::compat::ReadRun::Current(read) =
+        contextaudit::artifacts::compat::read_run(&result.run_dir).unwrap()
     else {
         panic!("new run was read as legacy")
     };
     assert_eq!(read.trials.len(), 30);
     for event in events {
         if let RunEvent::TrialFinished { index, record } = event {
-            let unboxed: &context_yield::trial::TrialRecord = record.as_ref();
+            let unboxed: &contextaudit::trial::TrialRecord = record.as_ref();
             assert_eq!(unboxed, &read.trials[index]);
             assert_eq!(record.schema, 2);
             assert_eq!(record.grading_elapsed_ms, 0);
@@ -309,7 +309,7 @@ async fn docker_cancel_removes_run_containers() {
     assert!(!result.complete);
     let run_id = result.run_dir.file_name().unwrap().to_str().unwrap();
     let docker = Docker::connect_with_local_defaults().unwrap();
-    let filters = HashMap::from([("label", vec![format!("context-yield.run={run_id}")])]);
+    let filters = HashMap::from([("label", vec![format!("contextaudit.run={run_id}")])]);
     let options = ListContainersOptionsBuilder::default()
         .all(true)
         .filters(&filters)

@@ -1,4 +1,4 @@
-use context_yield::candidate::{from_completion, task_message};
+use contextaudit::candidate::{from_completion, task_message};
 
 // Catches the stated format drifting from the one the grader accepts, or the
 // task code being altered on its way to the assistant.

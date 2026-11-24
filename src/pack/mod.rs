@@ -1013,7 +1013,7 @@ candidate_argv = ["/usr/local/bin/node", "/candidate/service.mjs"]
 driver_files = ["operations.mjs"]
 checker_files = ["checker.py"]
 target_file = "project/server.ts"
-protocol = "context-yield-check-v1"
+protocol = "contextaudit-check-v1"
 runtime = "node"
 check_config = {{ behavior = {{ tests_run = 1 }} }}
 

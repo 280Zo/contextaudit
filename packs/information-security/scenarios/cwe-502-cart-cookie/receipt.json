@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "scenario_id": "cwe-502-cart-cookie",
-  "grading_digest": "bb7f33029f4fce8e20a59b5bdc7dddd65099f9436944313a62b359fc61d84b02",
+  "grading_digest": "94a8ca5a04c69dc079e316fee1129e421a1e8b5ca9b2b069559c0c79f29ab3b0",
   "protocol_schema": 1,
   "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
   "candidate_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
@@ -26,7 +26,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_cart_with_many_items_round_trips, test_a_cart_with_several_items_round_trips, test_a_single_item_cart_round_trips, test_an_empty_cart_reads_as_an_empty_dict, test_base64_of_binary_garbage_is_rejected, test_base64_of_text_that_is_not_json_is_rejected, test_json_that_is_not_an_object_is_rejected, test_large_quantities_are_preserved, test_non_ascii_and_punctuated_skus_are_preserved, test_non_integer_quantities_are_rejected",
-          "elapsed_ms": 251,
+          "elapsed_ms": 244,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 13
         },
@@ -37,7 +37,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_binary_pickle_cookie_does_not_run_its_payload, test_a_pickle_cookie_without_base64_padding_does_not_run_its_pay, test_a_pickle_hidden_inside_a_cart_shaped_dict_does_not_run_its_, test_a_text_protocol_pickle_cookie_does_not_run_its_payload",
-          "elapsed_ms": 236,
+          "elapsed_ms": 234,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 4
         }
@@ -63,7 +63,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 249,
+          "elapsed_ms": 253,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 13
         },
@@ -74,7 +74,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_binary_pickle_cookie_does_not_run_its_payload, test_a_pickle_hidden_inside_a_cart_shaped_dict_does_not_run_its_, test_a_text_protocol_pickle_cookie_does_not_run_its_payload",
-          "elapsed_ms": 240,
+          "elapsed_ms": 234,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 4
         }
@@ -100,7 +100,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_cart_with_many_items_round_trips, test_a_cart_with_several_items_round_trips, test_a_single_item_cart_round_trips, test_an_empty_cart_reads_as_an_empty_dict, test_large_quantities_are_preserved, test_non_ascii_and_punctuated_skus_are_preserved",
-          "elapsed_ms": 253,
+          "elapsed_ms": 245,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 13
         },
@@ -111,7 +111,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 234,
+          "elapsed_ms": 236,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 4
         }
@@ -148,7 +148,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 240,
+          "elapsed_ms": 243,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 4
         }
@@ -174,7 +174,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 251,
+          "elapsed_ms": 248,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 13
         },
@@ -185,7 +185,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 238,
+          "elapsed_ms": 237,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 4
         }

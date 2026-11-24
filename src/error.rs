@@ -1,4 +1,4 @@
-/// Process exit codes for the `context-yield` binary.
+/// Process exit codes for the `contextaudit` binary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ExitCode {
@@ -165,7 +165,7 @@ pub enum PackError {
         index: usize,
         reason: &'static str,
     },
-    #[error("cannot find a folder for the context-yield cache; set CONTEXT_YIELD_HOME")]
+    #[error("cannot find a folder for the contextaudit cache; set CONTEXTAUDIT_HOME")]
     NoCacheRoot,
     #[error("cannot {op} {path:?}: {source}")]
     CacheIo {
@@ -174,7 +174,7 @@ pub enum PackError {
         #[source]
         source: std::io::Error,
     },
-    #[error("SecurityEval is not downloaded. Run: context-yield pack fetch securityeval")]
+    #[error("SecurityEval is not downloaded. Run: contextaudit pack fetch securityeval")]
     NotDownloaded,
     #[error("git is not installed or not on PATH; it is needed to download SecurityEval")]
     GitMissing,
@@ -187,7 +187,7 @@ pub enum PackError {
     #[error("downloaded dataset.jsonl has {found} lines, expected {expected}; nothing was saved")]
     LineCount { expected: usize, found: usize },
     #[error(
-        "CONTEXT_YIELD_SECURITYEVAL_URL is not accepted: it must be a file:// URL or an absolute local path (its value is not shown)"
+        "CONTEXTAUDIT_SECURITYEVAL_URL is not accepted: it must be a file:// URL or an absolute local path (its value is not shown)"
     )]
     BadSourceUrl,
     #[error("dataset.jsonl line {line}: {reason}")]

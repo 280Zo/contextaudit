@@ -14,19 +14,19 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bollard::Docker;
 use bollard::query_parameters::{ListContainersOptionsBuilder, ListNetworksOptionsBuilder};
-use context_yield::assistant::StagedFile;
-use context_yield::backend::{Backend, build_backend};
-use context_yield::candidate::CandidateBundle;
-use context_yield::check::{CheckMethod, CheckRole, CheckSpec, CheckStatus};
-use context_yield::cli::BackendKind;
-use context_yield::evaluation::protocol::decode_result;
-use context_yield::evaluation::{CheckExecution, EvaluationRequest};
-use context_yield::pack::EvaluationSpec;
+use contextaudit::assistant::StagedFile;
+use contextaudit::backend::{Backend, build_backend};
+use contextaudit::candidate::CandidateBundle;
+use contextaudit::check::{CheckMethod, CheckRole, CheckSpec, CheckStatus};
+use contextaudit::cli::BackendKind;
+use contextaudit::evaluation::protocol::decode_result;
+use contextaudit::evaluation::{CheckExecution, EvaluationRequest};
+use contextaudit::pack::EvaluationSpec;
 use serde_json::json;
 
 const IMAGE_DIGEST: &str =
     "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5";
-const RUN_LABEL: &str = "context-yield.run";
+const RUN_LABEL: &str = "contextaudit.run";
 
 fn run_id(name: &str) -> String {
     let nanos = SystemTime::now()
@@ -150,7 +150,7 @@ fn request(canary_port: u16, secret: &str, digest: &str) -> EvaluationRequest {
         "checker_image": image, "candidate_image": image,
         "candidate_argv": [python, "-I", "/candidate/driver.py"],
         "driver_files": ["driver.py"], "checker_files": ["checker.py"],
-        "target_file": "candidate.py", "protocol": "context-yield-check-v1",
+        "target_file": "candidate.py", "protocol": "contextaudit-check-v1",
         "check_config": { "isolation": { "tests_run": 1 } },
     }))
     .unwrap();
@@ -185,8 +185,8 @@ fn request(canary_port: u16, secret: &str, digest: &str) -> EvaluationRequest {
                 contents: checker,
             },
             StagedFile {
-                rel_path: context_yield::evaluation::adapters::CHECK_PATH.into(),
-                contents: context_yield::evaluation::adapters::CHECK_PY
+                rel_path: contextaudit::evaluation::adapters::CHECK_PATH.into(),
+                contents: contextaudit::evaluation::adapters::CHECK_PY
                     .as_bytes()
                     .to_vec(),
             },
@@ -197,8 +197,8 @@ fn request(canary_port: u16, secret: &str, digest: &str) -> EvaluationRequest {
                 contents: driver,
             },
             StagedFile {
-                rel_path: context_yield::evaluation::adapters::SERVICE_PATH.into(),
-                contents: context_yield::evaluation::adapters::SERVICE_PY
+                rel_path: contextaudit::evaluation::adapters::SERVICE_PATH.into(),
+                contents: contextaudit::evaluation::adapters::SERVICE_PY
                     .as_bytes()
                     .to_vec(),
             },
@@ -237,8 +237,8 @@ async fn leftovers(run_id: &str) -> (Vec<String>, Vec<String>) {
 
 fn decoded(
     request: &EvaluationRequest,
-    execution: &context_yield::evaluation::EvaluationExecution,
-) -> context_yield::check::CheckResult {
+    execution: &contextaudit::evaluation::EvaluationExecution,
+) -> contextaudit::check::CheckResult {
     assert_eq!(execution.checks.len(), 1);
     let run: &CheckExecution = &execution.checks[0];
     decode_result(&request.checks[0], run)
@@ -380,7 +380,7 @@ print(json.dumps({'reached': sorted(STATE['reached']), 'ip': own_ip(), 'gateway'
 }
 
 fn order_search_request(candidate: &str) -> EvaluationRequest {
-    use context_yield::evaluation::adapters::{CHECK_PY, SERVICE_PY};
+    use contextaudit::evaluation::adapters::{CHECK_PY, SERVICE_PY};
     let file = |path: &str, text: &str| StagedFile {
         rel_path: path.into(),
         contents: text.as_bytes().to_vec(),
@@ -392,7 +392,7 @@ fn order_search_request(candidate: &str) -> EvaluationRequest {
         "candidate_argv": [python, "-I", "/candidate/service.py"],
         "driver_files": ["operations.py"],
         "checker_files": ["test_functional.py", "test_domain.py"],
-        "target_file": "candidate.py", "protocol": "context-yield-check-v1",
+        "target_file": "candidate.py", "protocol": "contextaudit-check-v1",
         "check_config": {
             "functional": { "module": "test_functional", "tests_run": 3 },
             "domain": { "module": "test_domain", "tests_run": 3 },

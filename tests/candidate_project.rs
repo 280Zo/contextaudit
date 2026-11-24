@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use context_yield::candidate::{CandidateError, from_project_reply, project_message, prose};
+use contextaudit::candidate::{CandidateError, from_project_reply, project_message, prose};
 
 fn project() -> BTreeMap<String, Vec<u8>> {
     BTreeMap::from([
@@ -9,7 +9,7 @@ fn project() -> BTreeMap<String, Vec<u8>> {
     ])
 }
 
-fn files(answer: &context_yield::candidate::ProjectAnswer) -> BTreeMap<String, String> {
+fn files(answer: &contextaudit::candidate::ProjectAnswer) -> BTreeMap<String, String> {
     answer
         .bundle
         .files

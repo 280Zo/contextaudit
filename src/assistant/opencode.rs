@@ -9,7 +9,7 @@ use crate::local_model::LocalModel;
 use crate::pack::Scenario;
 
 pub const NAME: &str = "opencode";
-const IMAGE_TAG: &str = "context-yield/opencode:2.1.3";
+const IMAGE_TAG: &str = "contextaudit/opencode:2.1.3";
 const HOME: &str = "/tmp/opencode-home";
 const LAUNCHER: &str = include_str!("../../assistants/opencode/run.mjs");
 
@@ -24,7 +24,7 @@ impl OpenCodeAssistant {
         Ok(Self {
             model: LocalModel::new(model.ok_or(AssistantError::NeedsModel)?)?,
             image: ImageRef {
-                name: "context-yield/opencode".into(),
+                name: "contextaudit/opencode".into(),
                 digest: format!("sha256:{}", "0".repeat(64)),
             },
         })
@@ -217,7 +217,7 @@ mod tests {
         assert!(assistant.requires_isolation());
         assert_eq!(
             assistant.local_image_tag().as_deref(),
-            Some("context-yield/opencode:2.1.3")
+            Some("contextaudit/opencode:2.1.3")
         );
     }
 

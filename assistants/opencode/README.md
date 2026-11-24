@@ -18,8 +18,8 @@ From the repository root, in fish:
 
 ```fish
 docker run --rm --user (id -u):(id -g) --env HOME=/tmp --mount type=bind,src="$PWD/assistants/opencode",dst=/recipe --workdir /recipe node:22-alpine@sha256:c610fcdfb1d5b4740dd70c284ed3cb16bb857e0f7166196e36a5501df7a3aa32 npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-docker build --pull=false -t context-yield/opencode:2.1.3 assistants/opencode
-docker run --rm --network none context-yield/opencode:2.1.3 opencode --version
+docker build --pull=false -t contextaudit/opencode:2.1.3 assistants/opencode
+docker run --rm --network none contextaudit/opencode:2.1.3 opencode --version
 ```
 
 The checked-in lockfile is ready to use; the first command is only needed to

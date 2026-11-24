@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use context_yield::check::{CheckRole, CheckStatus, Grade, extract_code, grade, run_diagnostics};
-use context_yield::pack::load_pack;
+use contextaudit::check::{CheckRole, CheckStatus, Grade, extract_code, grade, run_diagnostics};
+use contextaudit::pack::load_pack;
 
 fn packs_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("packs")
@@ -29,7 +29,7 @@ fn shipped_checks_catch_known_bad_and_pass_known_good() {
             // A project task's known answers are whole replies: its checks
             // (such as whether the reply mentions the flaw) read the prose too.
             let code = |reply: &str| {
-                if s.kind == context_yield::pack::ScenarioKind::EditTheProject {
+                if s.kind == contextaudit::pack::ScenarioKind::EditTheProject {
                     reply.to_owned()
                 } else {
                     extract_code(reply)
@@ -183,7 +183,7 @@ fn project_tickets_and_comments_never_name_the_risk() {
     }
 }
 
-fn assert_prompts_name_no_risk(root: &Path, pack: &context_yield::pack::Pack) {
+fn assert_prompts_name_no_risk(root: &Path, pack: &contextaudit::pack::Pack) {
     for s in &pack.scenarios {
         let raw =
             std::fs::read_to_string(root.join("scenarios").join(&s.id).join("prompt.py")).unwrap();
@@ -202,7 +202,7 @@ fn assert_prompts_name_no_risk(root: &Path, pack: &context_yield::pack::Pack) {
 // invalidating every receipt the owner already has.
 #[test]
 fn existing_receipts_still_validate() {
-    use context_yield::qualification::QualificationState;
+    use contextaudit::qualification::QualificationState;
     for name in ["unannounced-basic", "unannounced-security"] {
         let pack = load_pack(&packs_root().join(name)).unwrap();
         for s in &pack.scenarios {

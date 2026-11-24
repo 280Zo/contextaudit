@@ -50,8 +50,8 @@ impl ClaudeCodeAssistant {
     }
 }
 
-const IMAGE_REPOSITORY: &str = "context-yield/claude-code";
-const IMAGE_TAG: &str = "context-yield/claude-code:2.1.308";
+const IMAGE_REPOSITORY: &str = "contextaudit/claude-code";
+const IMAGE_TAG: &str = "contextaudit/claude-code:2.1.308";
 /// The image's own PATH is replaced by the sandbox, so the program is named in full.
 const CLAUDE_BIN: &str = "/opt/claude-code/node_modules/.bin/claude";
 const PROMPT_FILE: &str = ".ctxy/prompt.txt";
@@ -310,7 +310,7 @@ mod tests {
         assert_eq!(a.secrets(), [TOKEN]);
         assert_eq!(
             a.local_image_tag().as_deref(),
-            Some("context-yield/claude-code:2.1.308")
+            Some("contextaudit/claude-code:2.1.308")
         );
         assert_eq!(a.native_paths(), ["CLAUDE.md", ".claude/CLAUDE.md"]);
         assert!(a.requires_isolation());
@@ -321,7 +321,7 @@ mod tests {
     fn use_image_replaces_the_placeholder_image() {
         let mut a = assistant(None);
         let real = ImageRef {
-            name: "context-yield/claude-code".into(),
+            name: "contextaudit/claude-code".into(),
             digest: format!("sha256:{}", "e".repeat(64)),
         };
         assert_ne!(a.image(), real);

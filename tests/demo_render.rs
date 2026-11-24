@@ -1,13 +1,13 @@
 use std::sync::OnceLock;
 
-use context_yield::check::CheckStatus;
-use context_yield::demo::BANNER;
-use context_yield::demo::fixtures::{DemoCase, load};
-use context_yield::demo::replay::{ReplayCursor, build};
-use context_yield::events::RunEvent;
-use context_yield::render::dashboard::{DashboardInput, DashboardState, view};
-use context_yield::trial::Outcome;
-use context_yield::variant::Variant;
+use contextaudit::check::CheckStatus;
+use contextaudit::demo::BANNER;
+use contextaudit::demo::fixtures::{DemoCase, load};
+use contextaudit::demo::replay::{ReplayCursor, build};
+use contextaudit::events::RunEvent;
+use contextaudit::render::dashboard::{DashboardInput, DashboardState, view};
+use contextaudit::trial::Outcome;
+use contextaudit::variant::Variant;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 

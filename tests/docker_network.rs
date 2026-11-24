@@ -19,16 +19,16 @@ use bollard::query_parameters::{
     ListContainersOptionsBuilder, ListNetworksOptionsBuilder, LogsOptionsBuilder,
     RemoveContainerOptionsBuilder,
 };
-use context_yield::assistant::{ImageRef, Invocation, StagedFile};
-use context_yield::backend::{Sandbox, build_backend};
-use context_yield::cli::BackendKind;
-use context_yield::network::NetworkPolicy;
+use contextaudit::assistant::{ImageRef, Invocation, StagedFile};
+use contextaudit::backend::{Sandbox, build_backend};
+use contextaudit::cli::BackendKind;
+use contextaudit::network::NetworkPolicy;
 use serde_json::{Value, json};
 
 const IMAGE_DIGEST: &str =
     "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5";
-const RUN_LABEL: &str = "context-yield.run";
-const NETWORK_LABEL: &str = "context-yield.relay-network";
+const RUN_LABEL: &str = "contextaudit.run";
+const NETWORK_LABEL: &str = "contextaudit.relay-network";
 const PROBE: &str = include_str!("fixtures/network/probe.py");
 
 fn run_id(name: &str) -> String {

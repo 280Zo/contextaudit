@@ -149,7 +149,7 @@ pub fn expected_references(scenario: &Scenario) -> Vec<(String, ReferenceExpecta
 }
 
 /// Adapter and request protocol revisions are part of every input identity.
-pub const ADAPTER_VERSION: &str = "context-yield-pack-adapter-3";
+pub const ADAPTER_VERSION: &str = "contextaudit-pack-adapter-3";
 pub const PROTOCOL_SCHEMA: u32 = 1;
 
 pub fn grading_digest(scenario: &Scenario) -> String {

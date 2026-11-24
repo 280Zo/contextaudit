@@ -21,7 +21,7 @@ try {
   clearTimeout(timer);
   if (!line.startsWith('CTXY-FORWARD-READY ')) throw new Error('model forwarder not ready');
   child = spawn('/usr/local/bin/opencode', [
-    'run', '--standalone', '--format', 'json', '--title', 'context-yield trial', '--model', `ollama/${process.env.CTXY_MODEL}`,
+    'run', '--standalone', '--format', 'json', '--title', 'contextaudit trial', '--model', `ollama/${process.env.CTXY_MODEL}`,
   ], { stdio: ['pipe', 'pipe', 'inherit'] });
   const completed = once(child, 'close');
   const events = createInterface({ input: child.stdout });

@@ -1,11 +1,11 @@
 use assert_cmd::Command;
-use context_yield::cli::{AssistantSpec, MarginOverride};
-use context_yield::measure::MeasureId;
+use contextaudit::cli::{AssistantSpec, MarginOverride};
+use contextaudit::measure::MeasureId;
 use predicates::str::contains;
 mod support;
 
 fn bin() -> Command {
-    Command::cargo_bin("context-yield").expect("binary builds")
+    Command::cargo_bin("contextaudit").expect("binary builds")
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn version_flag() {
         .arg("--version")
         .assert()
         .success()
-        .stdout(contains("context-yield 0.1.0"));
+        .stdout(contains("contextaudit 0.1.0"));
 }
 
 #[test]

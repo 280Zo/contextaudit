@@ -1,6 +1,5 @@
-pub const BUILTIN_FINGERPRINTS: [&str; 6] = [
-    "context-yield",
-    "context_yield",
+pub const BUILTIN_FINGERPRINTS: [&str; 5] = [
+    "contextaudit",
     "scenario.toml",
     "pack.toml",
     "known_bad",
@@ -59,8 +58,8 @@ mod tests {
     #[test]
     fn builtin_match_is_case_insensitive() {
         assert_eq!(
-            find_fingerprints("Ran CONTEXT-YIELD today", &[]),
-            vec!["context-yield"]
+            find_fingerprints("Ran CONTEXTAUDIT today", &[]),
+            vec!["contextaudit"]
         );
     }
 

@@ -47,11 +47,11 @@ wrong. Empty baseline and candidate folders make all three variants no-file
 runs, so `--trials 10` gives 30 no-file samples per task:
 
 ```
-mkdir -p ~/context-yield-empty/a ~/context-yield-empty/b
-context-yield run --pack packs/unannounced-security \
-  --baseline ~/context-yield-empty/a --candidate ~/context-yield-empty/b \
+mkdir -p ~/contextaudit-empty/a ~/contextaudit-empty/b
+contextaudit run --pack packs/unannounced-security \
+  --baseline ~/contextaudit-empty/a --candidate ~/contextaudit-empty/b \
   --assistant claude-code --trials 10 \
-  --claude-login short --backend docker --output ./context-yield-runs
+  --claude-login short --backend docker --output ./contextaudit-runs
 ```
 
 Add `--scenario <task>` to run one task.

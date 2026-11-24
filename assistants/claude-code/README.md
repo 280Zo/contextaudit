@@ -1,6 +1,6 @@
 # Claude Code assistant image
 
-Recipe for the local Docker image that context-yield starts for each Claude
+Recipe for the local Docker image that contextaudit starts for each Claude
 Code trial. It belongs to the assistant, not to any pack: the same image is used
 with every pack.
 
@@ -22,7 +22,7 @@ the tool never downloads anything during a run.
 docker run --rm --user 1000:1000 -v (pwd):/work -w /work \
   node:22-alpine@sha256:c610fcdfb1d5b4740dd70c284ed3cb16bb857e0f7166196e36a5501df7a3aa32 \
   npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-docker build -t context-yield/claude-code:2.1.308 .
+docker build -t contextaudit/claude-code:2.1.308 .
 ```
 
 The first command is only needed to change the pinned version (it rewrites
@@ -30,7 +30,7 @@ The first command is only needed to change the pinned version (it rewrites
 building). Check the result without any network:
 
 ```fish
-docker run --rm --network none context-yield/claude-code:2.1.308 claude --version
+docker run --rm --network none contextaudit/claude-code:2.1.308 claude --version
 ```
 
 See `docs/claude-code.md` for how to use the assistant.

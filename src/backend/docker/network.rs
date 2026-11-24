@@ -25,7 +25,7 @@ use super::{
 use crate::assistant::{ImageRef, Invocation};
 use crate::network::{NetworkEvidence, NetworkPolicy, RELAY_IMAGE, RELAY_SCRIPT, parse_summary};
 
-pub(super) const NETWORK_LABEL: &str = "context-yield.relay-network";
+pub(super) const NETWORK_LABEL: &str = "contextaudit.relay-network";
 const RELAY_ALIAS: &str = "relay";
 const RELAY_PORT: u16 = 3128;
 const RELAY_MEMORY_BYTES: i64 = 256 * 1024 * 1024;
@@ -194,8 +194,8 @@ async fn build_steps(
     ready_timeout: Duration,
     made: &mut Made,
 ) -> Result<Built, BackendError> {
-    let private_name = format!("context-yield-net-{:032x}", rand::random::<u128>());
-    let outside_name = format!("context-yield-out-{:032x}", rand::random::<u128>());
+    let private_name = format!("contextaudit-net-{:032x}", rand::random::<u128>());
+    let outside_name = format!("contextaudit-out-{:032x}", rand::random::<u128>());
     let private = daemon
         .create_network(private_network_body(&private_name, run_id))
         .await?;

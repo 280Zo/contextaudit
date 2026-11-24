@@ -1,4 +1,4 @@
-"""Candidate-side RPC transport for context-yield.
+"""Candidate-side RPC transport for contextaudit.
 
 Runs inside the candidate container, started by the host. It executes only the
 operations a scenario declares in its trusted /candidate/operations.py, bounds
