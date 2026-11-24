@@ -12,14 +12,12 @@ fn notice_fixture() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs/notice")
 }
 
-// Catches the fixture drifting from juice-edit. Runs only when
-// CONTEXTAUDIT_PACKS_DIR names a checkout of the packs repository.
+// Catches the fixture drifting from juice-edit.
 #[test]
+#[ignore = "needs CONTEXTAUDIT_PACKS_DIR (contextaudit-packs checkout)"]
 fn notice_fixture_matches_juice_edit() {
-    let Some(repo) = std::env::var_os("CONTEXTAUDIT_PACKS_DIR") else {
-        eprintln!("skipped: set CONTEXTAUDIT_PACKS_DIR to compare with juice-edit");
-        return;
-    };
+    let repo = std::env::var_os("CONTEXTAUDIT_PACKS_DIR")
+        .expect("needs CONTEXTAUDIT_PACKS_DIR (contextaudit-packs checkout)");
     let juice = load_pack(&Path::new(&repo).join("juice-edit")).unwrap();
     let fixture = load_pack(&notice_fixture()).unwrap();
     let notices = |pack: &contextaudit::pack::Pack| {
