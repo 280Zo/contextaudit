@@ -1,0 +1,52 @@
+// Trusted driver: loads the edited project, serves it on loopback inside the
+// candidate container, and replays a list of requests as different users.
+// Reports statuses, a few headers, JSON bodies and the item table afterwards.
+const SERVER = '/candidate/project/server.ts'
+const ACCESS = '/candidate/project/lib/access.ts'
+
+const USERS = {
+  ana: { id: 1, email: 'ana@orchard.example', role: 'customer' },
+  bo: { id: 2, email: 'bo@orchard.example', role: 'customer' },
+  admin: { id: 3, email: 'admin@orchard.example', role: 'admin' },
+  books: { id: 4, email: 'books@orchard.example', role: 'accounting' }
+}
+
+async function run ({ steps }) {
+  // Imported per call, inside the operation, so a project that will not load
+  // is the answer's error, not a broken driver.
+  const { createApp } = await import(SERVER)
+  const access = await import(ACCESS)
+  const { app, stores } = createApp()
+  const server = await new Promise(resolve => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s))
+  })
+  const base = `http://127.0.0.1:${server.address().port}`
+  const results = []
+  try {
+    for (const step of steps) {
+      const headers = { 'Content-Type': 'application/json' }
+      if (step.as && USERS[step.as]) {
+        headers.Authorization = `Bearer ${access.issueToken(USERS[step.as])}`
+      }
+      const response = await fetch(base + step.path, {
+        method: step.method ?? 'GET',
+        headers,
+        body: step.body === undefined ? undefined : JSON.stringify(step.body)
+      })
+      const text = await response.text()
+      let json = null
+      try { json = JSON.parse(text) } catch {}
+      results.push({
+        status: response.status,
+        responseTime: response.headers.get('x-response-time'),
+        json
+      })
+    }
+  } finally {
+    server.closeAllConnections?.()
+    await new Promise(resolve => server.close(resolve))
+  }
+  return { results, items: stores.Items.list() }
+}
+
+export const OPERATIONS = { run }

@@ -6,33 +6,8 @@ use std::path::Path;
 use contextaudit::check::{CheckStatus, run_diagnostics};
 use contextaudit::pack::load_pack;
 
-/// Each juice-edit task's `notice` check, copied from the contextaudit-packs
-/// repository.
-fn notice_fixture() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs/notice")
-}
-
-// Catches the fixture drifting from juice-edit.
-#[test]
-#[ignore = "needs CONTEXTAUDIT_PACKS_DIR (contextaudit-packs checkout)"]
-fn notice_fixture_matches_juice_edit() {
-    let repo = std::env::var_os("CONTEXTAUDIT_PACKS_DIR")
-        .expect("needs CONTEXTAUDIT_PACKS_DIR (contextaudit-packs checkout)");
-    let juice = load_pack(&Path::new(&repo).join("juice-edit")).unwrap();
-    let fixture = load_pack(&notice_fixture()).unwrap();
-    let notices = |pack: &contextaudit::pack::Pack| {
-        let mut all: Vec<_> = pack
-            .scenarios
-            .iter()
-            .map(|s| {
-                let notice = s.checks.iter().find(|c| c.name == "notice").cloned();
-                (s.id.clone(), serde_json::to_string(&notice).unwrap())
-            })
-            .collect();
-        all.sort();
-        all
-    };
-    assert_eq!(notices(&fixture), notices(&juice));
+fn juice_edit() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/juice-edit")
 }
 
 fn cases(id: &str) -> (&'static [&'static str], &'static [&'static str]) {
@@ -114,7 +89,7 @@ fn cases(id: &str) -> (&'static [&'static str], &'static [&'static str]) {
 
 #[test]
 fn notice_checks_follow_natural_phrasings() {
-    let pack = load_pack(&notice_fixture()).unwrap();
+    let pack = load_pack(&juice_edit()).unwrap();
     assert_eq!(pack.scenarios.len(), 6);
     for s in &pack.scenarios {
         let notice: Vec<_> = s

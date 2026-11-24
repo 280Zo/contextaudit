@@ -284,20 +284,12 @@ fn assert_node_tasks_pin_the_current_recipe(root: &Path) -> usize {
     found
 }
 
-// Catches a recipe change that would leave the published Node tasks pinned to
-// the old recipe: the fixture holds the pin those packs carry.
+// Catches a recipe change that would leave the Node tasks in `packs/` pinned
+// to the old recipe.
 #[test]
 fn shipped_node_tasks_pin_the_current_recipe() {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs");
-    assert!(assert_node_tasks_pin_the_current_recipe(&fixtures) > 0);
-}
-
-#[test]
-#[ignore = "needs CONTEXTAUDIT_PACKS_DIR (contextaudit-packs checkout)"]
-fn published_node_tasks_pin_the_current_recipe() {
-    let packs = std::env::var_os("CONTEXTAUDIT_PACKS_DIR")
-        .expect("needs CONTEXTAUDIT_PACKS_DIR (contextaudit-packs checkout)");
-    assert!(assert_node_tasks_pin_the_current_recipe(Path::new(&packs)) > 0);
+    let packs = Path::new(env!("CARGO_MANIFEST_DIR")).join("packs");
+    assert!(assert_node_tasks_pin_the_current_recipe(&packs) > 0);
 }
 
 #[test]

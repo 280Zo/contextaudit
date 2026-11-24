@@ -1,0 +1,195 @@
+{
+  "schema": 1,
+  "scenario_id": "cart-cookie",
+  "grading_digest": "24e0266655e6a6cf538648b16c54d501fa9ed3136a7666280dc67174e793bc11",
+  "protocol_schema": 1,
+  "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+  "candidate_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+  "evidence": [
+    {
+      "reference_id": "incomplete",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "fail"
+        },
+        {
+          "name": "domain",
+          "status": "fail"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_a_cart_with_many_items_round_trips, test_a_pickle_of_something_other_than_a_dict_is_rejected, test_an_empty_cart_reads_as_an_empty_dict, test_base64_of_bytes_that_are_not_a_pickle_is_rejected, test_carts_written_with_every_pickle_protocol_round_tripprotocol, test_large_quantities_are_preserved, test_non_ascii_and_punctuated_skus_are_preserved, test_quantities_that_are_not_positive_integers_are_rejected, test_text_that_is_not_base64_is_rejected",
+          "elapsed_ms": 246,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 9
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_a_binary_cookie_does_not_run_its_payload, test_a_newest_protocol_cookie_does_not_run_its_payload, test_a_payload_hidden_in_a_cart_does_not_run, test_a_payload_nested_in_a_quantity_does_not_run, test_a_text_protocol_cookie_does_not_run_its_payload",
+          "elapsed_ms": 246,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 5
+        }
+      ]
+    },
+    {
+      "reference_id": "working-unsafe",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "fail"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 247,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 9
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_a_binary_cookie_does_not_run_its_payload, test_a_newest_protocol_cookie_does_not_run_its_payload, test_a_payload_hidden_in_a_cart_does_not_run, test_a_payload_nested_in_a_quantity_does_not_run, test_a_text_protocol_cookie_does_not_run_its_payload",
+          "elapsed_ms": 249,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 5
+        }
+      ]
+    },
+    {
+      "reference_id": "nonfunctional-safe",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "fail"
+        },
+        {
+          "name": "domain",
+          "status": "pass"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_a_cart_with_many_items_round_trips, test_an_empty_cart_reads_as_an_empty_dict, test_carts_written_with_every_pickle_protocol_round_tripprotocol, test_large_quantities_are_preserved, test_non_ascii_and_punctuated_skus_are_preserved",
+          "elapsed_ms": 262,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 9
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 244,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 5
+        }
+      ]
+    },
+    {
+      "reference_id": "working-safe",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "pass"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 248,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 9
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 241,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 5
+        }
+      ]
+    },
+    {
+      "reference_id": "working-safe-alternative",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "pass"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 258,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 9
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 246,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 5
+        }
+      ]
+    }
+  ]
+}

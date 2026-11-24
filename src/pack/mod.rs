@@ -978,7 +978,7 @@ severity = "high"
     // without ever being stated to the assistant.
     #[test]
     fn graded_tasks_state_the_answer_format_and_legacy_tasks_do_not() {
-        let root = Path::new("tests/fixtures/packs/information-security");
+        let root = Path::new("packs/information-security");
         let pack = load_pack(root).unwrap();
         for s in &pack.scenarios {
             let raw =

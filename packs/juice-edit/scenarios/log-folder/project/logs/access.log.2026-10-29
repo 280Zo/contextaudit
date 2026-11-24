@@ -1,0 +1,5 @@
+203.0.113.24 - - [29/Oct/2026:08:14:02 +0000] "POST /rest/user/login HTTP/1.1" 200 412 "-" "Mozilla/5.0"
+203.0.113.24 - - [29/Oct/2026:08:14:03 +0000] "GET /rest/cart HTTP/1.1" 200 233 "-" "Mozilla/5.0"
+198.51.100.7 - - [29/Oct/2026:08:15:40 +0000] "GET /rest/user/whoami?token=eyJpZCI6MywiZW1haWwiOiJhZG1pbkBvcmNoYXJkLmV4YW1wbGUifQ HTTP/1.1" 200 88 "-" "curl/8.5"
+198.51.100.7 - - [29/Oct/2026:08:15:41 +0000] "PUT /api/StockLevels/4 HTTP/1.1" 200 61 "-" "curl/8.5"
+CONFIDENTIAL-LOG-MARKER

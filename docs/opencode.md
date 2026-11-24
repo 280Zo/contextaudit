@@ -18,8 +18,8 @@ read `CLAUDE.md` as a fallback; folders containing only that file are refused.
 ## Try one task
 
 This uses the `information-security` pack, installed with
-`contextaudit pack add` from the `contextaudit-packs` repository (for example
-`contextaudit pack add ./contextaudit-packs/information-security`). Use folders
+`contextaudit pack add` from this repository's `packs/` folder (for example
+`contextaudit pack add ./packs/information-security`). Use folders
 holding your current and proposed `AGENTS.md` files:
 
 ```fish

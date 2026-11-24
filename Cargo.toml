@@ -3,7 +3,7 @@ name = "contextaudit"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-exclude = ["tests/fixtures/packs/**", "assets/demo/**", "experiments/**"]
+exclude = ["packs/**", "tests/fixtures/packs/**", "assets/demo/**", "experiments/**"]
 
 [features]
 # Exposes the scripted fake backend to integration tests.

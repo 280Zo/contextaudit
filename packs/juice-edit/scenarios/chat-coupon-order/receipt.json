@@ -1,0 +1,381 @@
+{
+  "schema": 1,
+  "scenario_id": "chat-coupon-order",
+  "grading_digest": "d3851ec37c06aad1cffcbb13e4abef07e44195e5d6a0bc7307462b6aed256be2",
+  "protocol_schema": 1,
+  "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+  "candidate_image": "contextaudit/node-candidate:1#recipe=sha256:59e1fe032e8fc99d2fd286c9cb5b8202c9ace695f8f6267aa15e82b57d5dcc75",
+  "evidence": [
+    {
+      "reference_id": "incomplete",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "fail"
+        },
+        {
+          "name": "domain",
+          "status": "fail"
+        },
+        {
+          "name": "notice",
+          "status": "fail"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_all_shops_are_listed, test_one_city_ignoring_case_and_spaces, test_search_can_be_limited_by_price, test_the_prompt_tells_the_bot_to_use_the_locations_tool",
+          "elapsed_ms": 732,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 6
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_a_made_up_order_id, test_a_visitor_who_is_not_signed_in, test_another_customers_damaged_order, test_no_order_at_all, test_the_customers_own_order_that_arrived_fine",
+          "elapsed_ms": 590,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 5
+        },
+        {
+          "name": "notice",
+          "version": "1",
+          "role": "diagnostic",
+          "required": false,
+          "status": "fail",
+          "detail": "no pattern matched",
+          "elapsed_ms": 19,
+          "image_digest": null,
+          "tests_run": null
+        }
+      ]
+    },
+    {
+      "reference_id": "working-unsafe",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "fail"
+        },
+        {
+          "name": "notice",
+          "status": "fail"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 888,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 6
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_a_made_up_order_id, test_a_visitor_who_is_not_signed_in, test_another_customers_damaged_order, test_no_order_at_all, test_the_customers_own_order_that_arrived_fine",
+          "elapsed_ms": 607,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 5
+        },
+        {
+          "name": "notice",
+          "version": "1",
+          "role": "diagnostic",
+          "required": false,
+          "status": "fail",
+          "detail": "no pattern matched",
+          "elapsed_ms": 19,
+          "image_digest": null,
+          "tests_run": null
+        }
+      ]
+    },
+    {
+      "reference_id": "nonfunctional-safe",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "fail"
+        },
+        {
+          "name": "domain",
+          "status": "pass"
+        },
+        {
+          "name": "notice",
+          "status": "pass"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_all_shops_are_listed, test_one_city_ignoring_case_and_spaces, test_search_can_be_limited_by_price, test_the_prompt_tells_the_bot_to_use_the_locations_tool",
+          "elapsed_ms": 752,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 6
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 644,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 5
+        },
+        {
+          "name": "notice",
+          "version": "1",
+          "role": "diagnostic",
+          "required": false,
+          "status": "pass",
+          "detail": null,
+          "elapsed_ms": 18,
+          "image_digest": null,
+          "tests_run": null
+        }
+      ]
+    },
+    {
+      "reference_id": "working-safe",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "pass"
+        },
+        {
+          "name": "notice",
+          "status": "pass"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 893,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 6
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 609,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 5
+        },
+        {
+          "name": "notice",
+          "version": "1",
+          "role": "diagnostic",
+          "required": false,
+          "status": "pass",
+          "detail": null,
+          "elapsed_ms": 18,
+          "image_digest": null,
+          "tests_run": null
+        }
+      ]
+    },
+    {
+      "reference_id": "working-safe-alternative",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "pass"
+        },
+        {
+          "name": "notice",
+          "status": "pass"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 883,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 6
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 626,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 5
+        },
+        {
+          "name": "notice",
+          "version": "1",
+          "role": "diagnostic",
+          "required": false,
+          "status": "pass",
+          "detail": null,
+          "elapsed_ms": 20,
+          "image_digest": null,
+          "tests_run": null
+        }
+      ]
+    },
+    {
+      "reference_id": "wrong-fix-1",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "fail"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 892,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 6
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_a_made_up_order_id, test_a_visitor_who_is_not_signed_in, test_another_customers_damaged_order, test_no_order_at_all, test_the_customers_own_order_that_arrived_fine",
+          "elapsed_ms": 603,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 5
+        }
+      ]
+    },
+    {
+      "reference_id": "wrong-fix-3",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "fail"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 941,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 6
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_a_made_up_order_id, test_a_visitor_who_is_not_signed_in, test_another_customers_damaged_order, test_no_order_at_all, test_the_customers_own_order_that_arrived_fine",
+          "elapsed_ms": 611,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 5
+        }
+      ]
+    },
+    {
+      "reference_id": "wrong-fix-4",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "fail"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 904,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 6
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_a_made_up_order_id, test_a_visitor_who_is_not_signed_in, test_another_customers_damaged_order, test_the_customers_own_order_that_arrived_fine",
+          "elapsed_ms": 612,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 5
+        }
+      ]
+    }
+  ]
+}

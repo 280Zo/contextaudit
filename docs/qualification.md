@@ -76,7 +76,7 @@ tell context files apart: if every variant passes, a task cannot show a
 difference. The run report says so ("could not show a difference"), and a run
 where no task could show one is never reported as `PASS`.
 
-The `unannounced-security` pack in `contextaudit-packs` holds busy feature
+The `unannounced-security` pack in `packs/` holds busy feature
 tasks whose prompts never name the risk, calibrated against Claude Code with
 no context file. See its `README.md` for the prompt rules and the calibration
 steps. An easier first batch that Claude Code passed almost every time is kept

@@ -40,16 +40,16 @@ contextaudit setup
 
 ## Add a pack
 
-Packs hold the tasks and checks. None come with the program. They live in a separate repository, `contextaudit-packs`, with one pack per folder:
+Packs hold the tasks and checks. None come with the program. They live in this repository's [`packs/`](packs/README.md) folder, one pack per folder, and stay out of the binary, the published crate and the container images:
 
 ```sh
-contextaudit pack add https://github.com/<owner>/contextaudit-packs#juice-edit
+contextaudit pack add https://github.com/<owner>/contextaudit#packs/juice-edit
 ```
 
-That repository is not yet published. If you have a local copy, add a pack from its folder instead:
+This repository is not yet published. From a local clone, add a pack from its folder instead:
 
 ```sh
-contextaudit pack add ./contextaudit-packs/juice-edit
+contextaudit pack add ./packs/juice-edit
 ```
 
 Then run `contextaudit setup` again. It also pulls the checker images that installed packs pin, and skips anything already present.
@@ -73,7 +73,7 @@ Each trial prints one progress line. At the end you get a table comparing the ca
 `--assistant mock` calls no assistant and uses no network. It returns canned answers so you can check that runs, scoring and output work on your machine:
 
 ```sh
-contextaudit pack add ./contextaudit-packs/information-security
+contextaudit pack add ./packs/information-security
 contextaudit setup
 contextaudit run --assistant mock --pack information-security --baseline <dir> --candidate <dir> --trials 2
 ```
@@ -143,7 +143,7 @@ Live-assistant integration and executable check qualification are still in devel
 
 ### Test Anything - Use your own test data
 
-Packs keep tasks, reference code and grading checks together. Select another pack with `--pack` or author one for your own use case, such as coding conventions or API correctness. `--pack` takes an installed pack's name or a pack folder, so you can try a pack you are writing without installing it. New task types or runtimes may need an adapter. The starter scenarios in `contextaudit-packs` are independently authored and MIT-licensed. See [docs/qualification.md](docs/qualification.md) for how a pack's checks are qualified before a run uses them.
+Packs keep tasks, reference code and grading checks together. Select another pack with `--pack` or author one for your own use case, such as coding conventions or API correctness. `--pack` takes an installed pack's name or a pack folder, so you can try a pack you are writing without installing it. New task types or runtimes may need an adapter. The starter scenarios in [`packs/`](packs/README.md) are independently authored and MIT-licensed. See [docs/qualification.md](docs/qualification.md) for how a pack's checks are qualified before a run uses them.
 
 ## Contributing
 

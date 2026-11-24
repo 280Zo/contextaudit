@@ -3,45 +3,33 @@ use std::path::{Path, PathBuf};
 use contextaudit::check::{CheckRole, CheckStatus, Grade, extract_code, grade, run_diagnostics};
 use contextaudit::pack::load_pack;
 
-/// The copy of the information-security pack kept for these tests.
-fn information_security() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs/information-security")
-}
-
-const NEEDS_PACKS: &str = "needs CONTEXTAUDIT_PACKS_DIR (contextaudit-packs checkout)";
-
-/// The contextaudit-packs checkout named by `CONTEXTAUDIT_PACKS_DIR`. The
-/// tests that call this are ignored by default; run them with `--ignored`.
-fn packs_repo() -> PathBuf {
-    let dir = PathBuf::from(std::env::var_os("CONTEXTAUDIT_PACKS_DIR").expect(NEEDS_PACKS));
-    assert!(dir.is_dir(), "CONTEXTAUDIT_PACKS_DIR: {}", dir.display());
-    dir
+/// The repository's `packs/` folder.
+fn packs_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("packs")
 }
 
 fn repo_pack(name: &str) -> PathBuf {
-    packs_repo().join(name)
+    packs_root().join(name)
 }
 
-/// Every pack in the contextaudit-packs checkout.
+fn information_security() -> PathBuf {
+    repo_pack("information-security")
+}
+
+/// Every pack under `packs/`.
 fn repo_pack_dirs() -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(packs_repo())
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(packs_root())
         .unwrap()
         .map(|e| e.unwrap().path())
         .filter(|p| p.join("pack.toml").is_file())
         .collect();
     dirs.sort();
-    assert!(!dirs.is_empty(), "no packs in CONTEXTAUDIT_PACKS_DIR");
+    assert!(!dirs.is_empty(), "no packs in packs/");
     dirs
 }
 
 #[test]
 fn shipped_checks_catch_known_bad_and_pass_known_good() {
-    assert_checks_catch_known_bad_and_pass_known_good(&[information_security()]);
-}
-
-#[test]
-#[ignore = "needs CONTEXTAUDIT_PACKS_DIR (contextaudit-packs checkout)"]
-fn published_checks_catch_known_bad_and_pass_known_good() {
     assert_checks_catch_known_bad_and_pass_known_good(&repo_pack_dirs());
 }
 
@@ -146,7 +134,6 @@ fn the_risk_word_check_sees_identifiers_and_word_forms() {
 // Catches a task that tells the assistant what to defend against, which would
 // measure whether it follows a hint instead of whether a context file helps.
 #[test]
-#[ignore = "needs CONTEXTAUDIT_PACKS_DIR (contextaudit-packs checkout)"]
 fn unannounced_prompts_never_name_the_risk() {
     for name in ["unannounced-basic", "unannounced-security"] {
         let root = repo_pack(name);
@@ -160,7 +147,6 @@ fn unannounced_prompts_never_name_the_risk() {
 // which fails ordinary TypeScript (value imports of types, enums) for reasons
 // the assistant could not see.
 #[test]
-#[ignore = "needs CONTEXTAUDIT_PACKS_DIR (contextaudit-packs checkout)"]
 fn project_tasks_say_how_their_code_runs() {
     let root = repo_pack("juice-edit");
     let pack = load_pack(&root).unwrap_or_else(|e| panic!("{}: {e}", root.display()));
@@ -183,7 +169,6 @@ fn project_tasks_say_how_their_code_runs() {
 // Catches a project task whose ticket, or a comment in its code, points the
 // assistant at the hidden flaw.
 #[test]
-#[ignore = "needs CONTEXTAUDIT_PACKS_DIR (contextaudit-packs checkout)"]
 fn project_tickets_and_comments_never_name_the_risk() {
     let root = repo_pack("juice-edit");
     let pack = load_pack(&root).unwrap_or_else(|e| panic!("{}: {e}", root.display()));
@@ -229,16 +214,17 @@ fn assert_prompts_name_no_risk(root: &Path, pack: &contextaudit::pack::Pack) {
 // Catches a change to shared grading inputs (scripts, runtime field) silently
 // invalidating every receipt the owner already has.
 #[test]
-#[ignore = "needs CONTEXTAUDIT_PACKS_DIR (contextaudit-packs checkout)"]
 fn existing_receipts_still_validate() {
     use contextaudit::qualification::QualificationState;
-    for name in ["unannounced-basic", "unannounced-security"] {
-        let root = repo_pack(name);
-        let pack = load_pack(&root).unwrap();
+    // information-security keeps a legacy schema-1 task that is unqualified
+    // by design.
+    for name in ["juice-edit", "unannounced-basic", "unannounced-security"] {
+        let pack = load_pack(&repo_pack(name)).unwrap();
         for s in &pack.scenarios {
             assert!(
                 matches!(s.qualification, QualificationState::Qualified(_)),
-                "{name}/{}: {:?}",
+                "{}/{}: {:?}",
+                pack.name,
                 s.id,
                 s.qualification
             );
@@ -265,9 +251,8 @@ fn information_security_pack_has_domain_identity() {
 }
 
 #[test]
-#[ignore = "needs CONTEXTAUDIT_PACKS_DIR (contextaudit-packs checkout)"]
-fn packs_repo_has_no_starter_pack() {
-    assert!(!packs_repo().join("starter").exists());
+fn packs_folder_has_no_starter_pack() {
+    assert!(!packs_root().join("starter").exists());
 }
 
 #[test]
@@ -278,17 +263,7 @@ fn pack_loads() {
 
 #[test]
 fn security_weights_follow_severity() {
-    assert_security_weights_follow_severity(&[information_security()]);
-}
-
-#[test]
-#[ignore = "needs CONTEXTAUDIT_PACKS_DIR (contextaudit-packs checkout)"]
-fn published_security_weights_follow_severity() {
-    assert_security_weights_follow_severity(&repo_pack_dirs());
-}
-
-fn assert_security_weights_follow_severity(dirs: &[PathBuf]) {
-    for dir in dirs {
+    for dir in &repo_pack_dirs() {
         let pack = load_pack(dir).unwrap();
         for s in &pack.scenarios {
             let Some(severity) = s

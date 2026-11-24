@@ -136,12 +136,11 @@ async fn opencode_loads_agents_natively_and_reports_real_json_usage() {
         .acquire_local_model(&assistant.image(), &assistant.local_model().unwrap())
         .await
         .unwrap();
-    let mut scenario = contextaudit::pack::load_pack(std::path::Path::new(
-        "tests/fixtures/packs/information-security",
-    ))
-    .unwrap()
-    .scenarios
-    .remove(0);
+    let mut scenario =
+        contextaudit::pack::load_pack(std::path::Path::new("packs/information-security"))
+            .unwrap()
+            .scenarios
+            .remove(0);
     scenario.prompt =
         "Only reply: fake local answer. Literal: '\" $HOME `touch DO-NOT-CREATE`\nsecond line\n\n"
             .into();
