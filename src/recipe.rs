@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 /// Image label that records which recipe hash an image was built from.
 pub const RECIPE_LABEL: &str = "contextaudit.recipe";
 
+#[derive(Debug)]
 pub struct Recipe {
     pub image: &'static str,
     pub files: &'static [(&'static str, &'static [u8])],

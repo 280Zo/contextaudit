@@ -244,6 +244,12 @@ pub enum BackendError {
     NetworkUnsupported,
     #[error("network setup failed: {0}")]
     Network(String),
+    #[error("{action} image {image:?} failed: {reason}")]
+    ImageStep {
+        action: &'static str,
+        image: String,
+        reason: String,
+    },
     #[error("this backend cannot check locally built images")]
     Unsupported,
     #[error(

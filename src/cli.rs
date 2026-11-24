@@ -31,6 +31,22 @@ pub enum Command {
     /// Manage downloadable scenario packs.
     #[command(subcommand)]
     Pack(PackCommand),
+    /// Build the assistant and checker images and pull the pinned ones. Needs
+    /// Docker and network access (base images and npm packages); safe to rerun.
+    Setup(SetupArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct SetupArgs {
+    /// Build only this assistant's image. Repeat for several (default: all).
+    #[arg(long = "assistant", value_enum)]
+    pub assistants: Vec<SetupAssistant>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum SetupAssistant {
+    ClaudeCode,
+    Opencode,
 }
 
 #[derive(Debug, Args)]

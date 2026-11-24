@@ -5,7 +5,7 @@ use std::io::IsTerminal;
 use clap::Parser;
 use contextaudit::cli::{
     BackendKind, Cli, Command, DemoArgs, DownloadablePack, FetchArgs, PackCommand, QualifyArgs,
-    RunArgs,
+    RunArgs, SetupArgs,
 };
 use contextaudit::credentials::{self, Credential};
 use contextaudit::error::{ExitCode, RunError};
@@ -39,6 +39,7 @@ fn main() -> std::process::ExitCode {
         Command::Run(args) => runtime.block_on(run(args)),
         Command::Pack(PackCommand::Fetch(args)) => fetch(&args),
         Command::Pack(PackCommand::Qualify(args)) => runtime.block_on(qualify(args)),
+        Command::Setup(args) => runtime.block_on(setup(&args)),
     };
     code.into()
 }
@@ -79,6 +80,29 @@ fn fetch(args: &FetchArgs) -> ExitCode {
         }
         Err(err) => {
             eprintln!("{err}");
+            ExitCode::RunError
+        }
+    }
+}
+
+async fn setup(args: &SetupArgs) -> ExitCode {
+    let mut stdout = std::io::stdout();
+    let outcome = tokio::select! {
+        result = contextaudit::setup::run(args, &mut stdout) => Some(result),
+        _ = tokio::signal::ctrl_c() => None,
+    };
+    match outcome {
+        Some(Ok(())) => ExitCode::Ok,
+        Some(Err(err)) => {
+            if matches!(err, RunError::Usage(_)) {
+                eprintln!("error: {err}");
+            } else {
+                eprintln!("setup failed: {err}");
+            }
+            err.exit_code()
+        }
+        None => {
+            eprintln!("Setup cancelled; images already built are kept. Run setup again to finish.");
             ExitCode::RunError
         }
     }

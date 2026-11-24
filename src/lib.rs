@@ -21,6 +21,7 @@ pub mod qualify;
 pub mod recipe;
 pub mod render;
 pub mod runner;
+pub mod setup;
 pub mod stats;
 pub mod trial;
 pub mod variant;

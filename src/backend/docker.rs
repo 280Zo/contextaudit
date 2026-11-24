@@ -15,8 +15,8 @@ use bollard::container::LogOutput;
 use bollard::exec::{CreateExecOptions, StartExecOptions, StartExecResults};
 use bollard::models::{ContainerCreateBody, HostConfig};
 use bollard::query_parameters::{
-    CreateImageOptionsBuilder, ListContainersOptionsBuilder, RemoveContainerOptionsBuilder,
-    UploadToContainerOptionsBuilder,
+    BuildImageOptionsBuilder, CreateImageOptionsBuilder, ListContainersOptionsBuilder,
+    RemoveContainerOptionsBuilder, UploadToContainerOptionsBuilder,
 };
 use futures_util::StreamExt;
 use tokio::task::JoinHandle;
@@ -103,6 +103,70 @@ impl DockerBackend {
     pub fn with_ollama_test_port(mut self, port: u16) -> Self {
         self.ollama_port = port;
         self
+    }
+
+    /// Builds `recipe` from its embedded files, tagged with its image name and
+    /// labeled with its recipe hash. Any error in the build stream fails it.
+    pub async fn build_recipe(&self, recipe: &crate::recipe::Recipe) -> Result<(), BackendError> {
+        let docker = self.client()?;
+        let fail = |reason: String| step_failure("building", recipe.image, &reason);
+        let context = crate::recipe::build_context(recipe).map_err(|e| fail(e.to_string()))?;
+        let labels = HashMap::from([(
+            crate::recipe::RECIPE_LABEL,
+            crate::recipe::recipe_hash(recipe),
+        )]);
+        let options = BuildImageOptionsBuilder::default()
+            .t(recipe.image)
+            .labels(&labels)
+            .rm(true)
+            .forcerm(true)
+            .build();
+        let mut build =
+            Box::pin(docker.build_image(options, None, Some(bollard::body_full(context.into()))));
+        while let Some(info) = build.next().await {
+            let info = info.map_err(|e| fail(e.to_string()))?;
+            if let Some(detail) = info.error_detail {
+                return Err(fail(detail.message.unwrap_or_default()));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the image `reference`, pinned by digest, is on this machine.
+    pub async fn has_pinned_image(&self, reference: &str) -> Result<bool, BackendError> {
+        let docker = self.client()?;
+        let pinned = pinned_from_reference(reference)?;
+        match docker.inspect_image(&pinned).await {
+            Ok(_) => Ok(true),
+            Err(bollard::errors::Error::DockerResponseServerError {
+                status_code: 404, ..
+            }) => Ok(false),
+            Err(e) => Err(step_failure("checking", &pinned, &e.to_string())),
+        }
+    }
+
+    /// Pulls `reference`, which must be pinned by digest, and confirms it
+    /// arrived. Any error in the pull stream fails it.
+    pub async fn pull_pinned(&self, reference: &str) -> Result<(), BackendError> {
+        let docker = self.client()?;
+        let pinned = pinned_from_reference(reference)?;
+        let options = CreateImageOptionsBuilder::default()
+            .from_image(&pinned)
+            .build();
+        let mut pull = Box::pin(docker.create_image(Some(options), None, None));
+        while let Some(progress) = pull.next().await {
+            let progress =
+                progress.map_err(|e| step_failure("pulling", &pinned, &e.to_string()))?;
+            if let Some(detail) = progress.error_detail {
+                let reason = detail.message.unwrap_or_default();
+                return Err(step_failure("pulling", &pinned, &reason));
+            }
+        }
+        docker
+            .inspect_image(&pinned)
+            .await
+            .map_err(|e| step_failure("pulling", &pinned, &e.to_string()))?;
+        Ok(())
     }
 
     fn client(&self) -> Result<&Docker, BackendError> {
@@ -599,6 +663,32 @@ async fn remove(docker: &Docker, id: &str) -> Result<(), BackendError> {
     }
 }
 
+/// `name@sha256:<hex>` for a reference written that way; anything else is refused.
+pub(crate) fn pinned_from_reference(reference: &str) -> Result<String, BackendError> {
+    let (name, digest) = reference
+        .split_once('@')
+        .ok_or_else(|| BackendError::InvalidImage(reference.to_owned()))?;
+    ImageRef {
+        name: name.to_owned(),
+        digest: digest.to_owned(),
+    }
+    .pinned_reference()
+}
+
+/// A failed build or pull, naming the image; Docker's reason is cut to 500 characters.
+fn step_failure(action: &'static str, image: &str, reason: &str) -> BackendError {
+    let reason = crate::trial::sanitize(reason.trim());
+    BackendError::ImageStep {
+        action,
+        image: image.to_owned(),
+        reason: if reason.is_empty() {
+            "Docker gave no reason".to_owned()
+        } else {
+            reason.chars().take(500).collect()
+        },
+    }
+}
+
 /// `name@sha256:<hex>`, dropping any tag from the name so the digest decides.
 fn image_ref(image: &ImageRef) -> Result<String, BackendError> {
     image.pinned_reference()
@@ -697,6 +787,24 @@ mod tests {
             name: name.into(),
             digest: digest.into(),
         }
+    }
+
+    #[test]
+    fn step_failure_names_the_image_and_cleans_the_reason() {
+        let error = step_failure(
+            "building",
+            "contextaudit/opencode:2.1.3",
+            "npm ci failed\x1b[31m\n",
+        );
+        assert_eq!(
+            error.to_string(),
+            "building image \"contextaudit/opencode:2.1.3\" failed: npm ci failed?[31m"
+        );
+        let long = step_failure("pulling", "python@sha256:x", &"a".repeat(2000));
+        assert!(long.to_string().ends_with(&"a".repeat(500)));
+        assert!(!long.to_string().contains(&"a".repeat(501)));
+        let empty = step_failure("pulling", "python@sha256:x", " \n");
+        assert!(empty.to_string().ends_with("Docker gave no reason"));
     }
 
     #[test]
