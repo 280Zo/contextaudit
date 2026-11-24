@@ -10,14 +10,13 @@ documentation, not against a live run. See "What is not confirmed yet".
 
 ## Before you run it
 
-1. **Docker must be running**, and these images must already be on your
-   machine (nothing is downloaded for you; the run stops and tells you if one
-   is missing):
-   - the Python image the checks and the relay use (the run prints the exact
-     `docker pull` line if it is absent);
-   - the Claude Code image, built once from `assistants/claude-code/` (see the
-     README there). It is tagged `contextaudit/claude-code:2.1.308`. Do not
-     publish it; Anthropic's license for Claude Code is "see README".
+1. **Docker must be running**, and the images must already be on your
+   machine. Run `contextaudit setup --assistant claude-code` once, after
+   `contextaudit pack add`: it builds the Claude Code image
+   (`contextaudit/claude-code:2.1.308`) and pulls the images the relay and the
+   installed packs' checks use. A run downloads nothing; it stops and tells you
+   to run `setup` if an image is missing. Do not publish the Claude Code image;
+   Anthropic's license for Claude Code is "see README".
 2. **Context files named `CLAUDE.md`** (or `.claude/CLAUDE.md`) in the baseline
    and candidate folders. Other file names are not read by Claude Code, so the
    tool does not install them.
@@ -77,8 +76,8 @@ documentation, not against a live run. See "What is not confirmed yet".
 ## Run it
 
 ```fish
-./target/release/contextaudit run --assistant claude-code \
-  --pack packs/information-security \
+contextaudit run --assistant claude-code \
+  --pack juice-edit \
   --baseline <folder with your current CLAUDE.md> \
   --candidate <folder with the CLAUDE.md to try> \
   --trials 3

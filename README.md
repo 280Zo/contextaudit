@@ -14,7 +14,85 @@ Measures the real value of your context files, in isolation, with the assistants
 
 contextaudit checks whether an AI coding-assistant context file such as AGENTS.md or CLAUDE.md actually helps. It runs the same tasks three ways: with no context file, with the file you have now, and with a new version you want to try. Each trial runs in its own isolated container, and the tool compares pass rate, tokens, cost and time across the three runs so you can see what the new file changes.
 
-This is early work in progress. The runner, the starter scenario pack and plain terminal output work today. Real assistant adapters and the dashboard are still being built.
+This is an alpha (0.1.0). The runner, plain terminal output and the Claude Code and OpenCode adapters work today. Only Claude Code has been used for a real measurement so far. The dashboard is still being built.
+
+## Install
+
+You need a Rust toolchain, `git`, and Docker running on Linux x86-64.
+
+```sh
+cargo install contextaudit
+```
+
+That crate is not yet published. Until it is, install from a clone of this repository:
+
+```sh
+cargo install --locked --path .
+```
+
+## Set up
+
+```sh
+contextaudit setup
+```
+
+`setup` builds the assistant and checker images from recipes inside the program and pulls the base images they are pinned to. It needs Docker and network access, and it is safe to run again. Add `--assistant claude-code` or `--assistant opencode` to build only that assistant's image. Runs never download anything; if an image is missing, the run stops and tells you to run `setup`.
+
+## Add a pack
+
+Packs hold the tasks and checks. None come with the program. They live in a separate repository, `contextaudit-packs`, with one pack per folder:
+
+```sh
+contextaudit pack add https://github.com/<owner>/contextaudit-packs#juice-edit
+```
+
+That repository is not yet published. If you have a local copy, add a pack from its folder instead:
+
+```sh
+contextaudit pack add ./contextaudit-packs/juice-edit
+```
+
+Then run `contextaudit setup` again. It also pulls the checker images that installed packs pin, and skips anything already present.
+
+`contextaudit pack list` shows what is installed, `contextaudit pack remove <name>` deletes a pack, and `--force` on `pack add` replaces one with the same name.
+
+## Run
+
+Put your current `CLAUDE.md` in one folder and the version you want to try in another:
+
+```sh
+contextaudit run --pack juice-edit --baseline <dir> --candidate <dir> --assistant claude-code
+```
+
+Each task runs three times (`--trials`, default 3) for each of three variants: no context file, baseline and candidate. Every Claude Code trial is a real request, so start small with `--scenario <id> --trials 1`. See [docs/claude-code.md](docs/claude-code.md) for how the tool signs in, and [docs/opencode.md](docs/opencode.md) for OpenCode with a local Ollama model.
+
+Each trial prints one progress line. At the end you get a table comparing the candidate with the baseline (change, estimate, 95% interval and margin for each measure), a verdict of PASS, REVIEW or REGRESSION with the reasons behind it, and the folder holding `summary.json` and the other results.
+
+### Smoke test without a real assistant
+
+`--assistant mock` calls no assistant and uses no network. It returns canned answers so you can check that runs, scoring and output work on your machine:
+
+```sh
+contextaudit pack add ./contextaudit-packs/information-security
+contextaudit setup
+contextaudit run --assistant mock --pack information-security --baseline <dir> --candidate <dir> --trials 2
+```
+
+The mock gives the safe answer only when the variant's `AGENTS.md` contains the marker `CTXY-SECURE`, and the unsafe answer otherwise. Real context files almost never contain it, so the run will report no reliable difference between them. That says nothing about your files. Add `CTXY-SECURE` to the candidate's `AGENTS.md` to see the mock report an improvement. `--backend local` is refused for this pack, because its checks only run in Docker.
+
+## Early result
+
+This is one example of what the tool measures, not proof that rules files work. It used the `juice-edit` pack with Claude Code: 6 tasks, 3 trials per task and variant, so 18 trials per variant (run `20261031T035028Z-8099`).
+
+| Variant | Passed |
+| ------- | ------ |
+| No context file | 0/18 |
+| The owner's `before` CLAUDE.md | 0/18 |
+| `before` plus one rule ([experiments/context-files/before-plus-fix/CLAUDE.md](experiments/context-files/before-plus-fix/CLAUDE.md)) | 10/18 |
+
+The added rule tells Claude to fix security problems it finds even when the ticket doesn't ask. Compared with `before`, it raised the pass rate by 61.7 percentage points (95% interval +37.9 to +83.3). It also increased output by 86%, cost by 50% and time by 117%; the cost figure is inflated by prompt caching. An earlier run found the owner's `candidate` CLAUDE.md also passed 0/18.
+
+The sample is small. The rule was written after watching these same tasks fail, so the gain is likely overstated on new tasks. Only Claude Code was tested.
 
 ## Demo
 
@@ -27,32 +105,6 @@ See [demo maintenance notes](assets/demo/README.md) for regeneration details.
 A screenshot or short looping demo will go here.
 
 <!-- Reserved for a real run screenshot or short looping demo stored in assets/. -->
-
-## Build
-
-You need a Rust toolchain. From the repository root, build a release binary:
-
-```sh
-cargo build --locked --release
-```
-
-The binary is `./target/release/contextaudit`. You can also build and run in one step with `cargo run --locked -- run ...`, passing the same arguments you would give the binary after `--`.
-
-## Quick start
-
-Put the context file you use now in one folder and the version you want to try in another, then run this from the repository root:
-
-```sh
-./target/release/contextaudit run --assistant mock --pack packs/information-security --baseline <dir> --candidate <dir> --trials 2
-```
-
-`packs/information-security` is a path relative to the repository root, so run from there or give the full path to that folder.
-
-The `mock` assistant is a mocking tool for smoke-testing the install. It calls no real assistant and uses no network, and it returns canned answers so you can check that runs, scoring and output all work on your machine. Each trial runs in its own Docker container, so Docker must be running. If an image is missing, the run stops before it starts anything and prints the `docker pull` commands to run first. `--backend local` is refused for this pack, because its checks only run in Docker.
-
-With `--assistant mock`, the mock runs in mode `aware`. In that mode it gives the safe answer only when the variant's `AGENTS.md` contains the marker `CTXY-SECURE`, and the unsafe answer otherwise. Real context files you try with the mock will almost never contain that marker, so the run will report no reliable difference between them. That is the expected result for the mock, and it says nothing about your files. Add `CTXY-SECURE` to the candidate's `AGENTS.md` if you want to see the mock report an improvement.
-
-Each trial prints one progress line. At the end you get a table comparing the candidate with the baseline (change, estimate, 95% interval and margin for each measure), a verdict of PASS, REVIEW or REGRESSION with the reasons behind it, and the folder holding `summary.json` and the other results.
 
 ## Exit codes
 
@@ -76,7 +128,7 @@ Test packs supply the tasks and checks used to compare context files. Informatio
 Licensing requires the dataset to be fetched separately and cached for reuse:
 
 ```sh
-./target/release/contextaudit pack fetch securityeval
+contextaudit pack fetch securityeval
 ```
 
 Once it is downloaded, pass `--pack securityeval` to `run`.
@@ -91,4 +143,17 @@ Live-assistant integration and executable check qualification are still in devel
 
 ### Test Anything - Use your own test data
 
-Packs keep tasks, reference code and grading checks together. Select another pack with `--pack` or author one for your own use case, such as coding conventions or API correctness. New task types or runtimes may need an adapter. The bundled starter scenarios are independently authored and MIT-licensed.
+Packs keep tasks, reference code and grading checks together. Select another pack with `--pack` or author one for your own use case, such as coding conventions or API correctness. `--pack` takes an installed pack's name or a pack folder, so you can try a pack you are writing without installing it. New task types or runtimes may need an adapter. The starter scenarios in `contextaudit-packs` are independently authored and MIT-licensed. See [docs/qualification.md](docs/qualification.md) for how a pack's checks are qualified before a run uses them.
+
+## Contributing
+
+These notes are for working on contextaudit itself. Build and test from the repository root:
+
+```sh
+cargo build --locked --release
+cargo test --locked
+```
+
+The binary is `./target/release/contextaudit`. `cargo run --locked -- <arguments>` builds and runs in one step.
+
+The image recipes live in `assistants/claude-code/`, `assistants/opencode/` and `checkers/node/image/`. The program embeds them when it is compiled, and `contextaudit setup` builds from those embedded copies. Each folder's README explains how its recipe is maintained.

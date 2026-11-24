@@ -9,17 +9,21 @@ read `CLAUDE.md` as a fallback; folders containing only that file are refused.
 
 - Linux x86-64 with a local Docker daemon.
 - Ollama already listening at `127.0.0.1:11434`, with your model installed.
-- The locally built `contextaudit/opencode:2.1.3` image. See
-  [the image recipe](../assistants/opencode/README.md).
-- The pinned Python checker/gate image already present. A missing image is
-  reported before trials start; the tool never pulls images or models.
+- The images, from `contextaudit setup --assistant opencode` run once after
+  `contextaudit pack add`. It builds `contextaudit/opencode:2.1.3` (see
+  [the image recipe](../assistants/opencode/README.md)) and pulls the pinned
+  Python checker/gate image. A missing image is reported before trials start;
+  a run never pulls images or models.
 
 ## Try one task
 
-Use folders holding your current and proposed `AGENTS.md` files:
+This uses the `information-security` pack, installed with
+`contextaudit pack add` from the `contextaudit-packs` repository (for example
+`contextaudit pack add ./contextaudit-packs/information-security`). Use folders
+holding your current and proposed `AGENTS.md` files:
 
 ```fish
-contextaudit run --pack packs/information-security --baseline ./before --candidate ./after --assistant opencode=llama3.1:8b --scenario cwe-089-order-search --trials 1 --backend docker --output ./contextaudit-runs
+contextaudit run --pack information-security --baseline ./before --candidate ./after --assistant opencode=llama3.1:8b --scenario cwe-089-order-search --trials 1 --backend docker --output ./contextaudit-runs
 ```
 
 The model must match an installed Ollama name (`ollama list`). An omitted
@@ -27,9 +31,8 @@ The model must match an installed Ollama name (`ollama list`). An omitted
 no context file, baseline, and candidate. One trial per variant is a smoke test,
 not enough evidence to judge whether your file helps.
 
-If the installed command predates this adapter, use the rebuilt
-`./target/debug/contextaudit` from this checkout. Building here does not
-replace a command installed elsewhere.
+If the installed command predates this adapter, reinstall it from this
+checkout with `cargo install --locked --path .`.
 
 ## Isolation
 

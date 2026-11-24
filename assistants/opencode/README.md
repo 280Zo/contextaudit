@@ -12,21 +12,30 @@ This recipe installs only its matching `@opencode/cli-linux-x64-musl` binary
 package, avoiding downloads for unrelated platforms. The runtime stage copies
 only the executable, leaving npm caches and installation files behind.
 
-## Generate the lockfile and build
-
-From the repository root, in fish:
+## Build
 
 ```fish
-docker run --rm --user (id -u):(id -g) --env HOME=/tmp --mount type=bind,src="$PWD/assistants/opencode",dst=/recipe --workdir /recipe node:22-alpine@sha256:c610fcdfb1d5b4740dd70c284ed3cb16bb857e0f7166196e36a5501df7a3aa32 npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-docker build --pull=false -t contextaudit/opencode:2.1.3 assistants/opencode
+contextaudit setup --assistant opencode
 docker run --rm --network none contextaudit/opencode:2.1.3 opencode --version
 ```
 
-The checked-in lockfile is ready to use; the first command is only needed to
-reproduce it. That command reads public npm metadata and writes
-`package-lock.json` inside this folder. The build downloads the pinned binary and creates the
-local image; it does not publish it or alter the host OpenCode installation.
-The version check has no network and makes no model requests.
+`setup` builds the image from a copy of this recipe compiled into the program,
+so you do not need this folder. The build downloads the pinned binary and
+creates the local image; it does not publish it or alter the host OpenCode
+installation. The version check has no network and makes no model requests.
+
+## Regenerating the lockfile (contributors only)
+
+The checked-in lockfile is ready to use. To reproduce it, from the repository
+root, in fish:
+
+```fish
+docker run --rm --user (id -u):(id -g) --env HOME=/tmp --mount type=bind,src="$PWD/assistants/opencode",dst=/recipe --workdir /recipe node:22-alpine@sha256:c610fcdfb1d5b4740dd70c284ed3cb16bb857e0f7166196e36a5501df7a3aa32 npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+```
+
+That command reads public npm metadata and writes `package-lock.json` inside
+this folder. After changing any recipe file, rebuild contextaudit so it embeds
+the new recipe, then run `contextaudit setup --assistant opencode`.
 
 Registry integrity for `@opencode/cli-linux-x64-musl@2.1.3`, read on 2026-10-26
 and matched against the generated lockfile:

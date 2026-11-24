@@ -7,14 +7,16 @@ quality is already known. `contextaudit pack qualify` produces that file.
 ## Run it
 
 ```
-docker pull <each image the command asks for>   # once; nothing is downloaded for you
+contextaudit setup   # once; qualify downloads nothing itself
 contextaudit pack qualify path/to/pack
 contextaudit pack qualify path/to/pack --scenario cwe-089-order-search
 ```
 
 The command uses Docker. Before it runs anything it checks that Docker answers
 and that every image the checks need is already on this machine. If not, it
-stops and prints the `docker pull` lines to run yourself.
+stops and tells you which image is missing. `contextaudit setup` pulls the
+images that installed packs pin; for a pack folder you have not installed, add
+it with `contextaudit pack add` first, or pull the images it names yourself.
 
 ## What it does
 
@@ -68,11 +70,11 @@ tell context files apart: if every variant passes, a task cannot show a
 difference. The run report says so ("could not show a difference"), and a run
 where no task could show one is never reported as `PASS`.
 
-`packs/unannounced-security` holds busy feature tasks whose prompts never
-name the risk, calibrated against Claude Code with no context file. See its
-`README.md` for the prompt rules and the calibration steps. An easier first
-batch that Claude Code passed almost every time is kept in
-`packs/unannounced-basic`.
+The `unannounced-security` pack in `contextaudit-packs` holds busy feature
+tasks whose prompts never name the risk, calibrated against Claude Code with
+no context file. See its `README.md` for the prompt rules and the calibration
+steps. An easier first batch that Claude Code passed almost every time is kept
+in the `unannounced-basic` pack.
 
 ## Known gaps (planned work, not yet done)
 

@@ -1,7 +1,7 @@
 # Node candidate image
 
-Runs answers to Node-runtime tasks (`runtime = "node"`), such as
-`packs/juice-edit`. It is Node 22 (TypeScript type stripping is on by default
+Runs answers to Node-runtime tasks (`runtime = "node"`), such as the
+`juice-edit` pack. It is Node 22 (TypeScript type stripping is on by default
 in 22.23) plus the exact npm packages the task drivers load, listed with
 pinned versions in `package.json` and locked with integrity hashes in
 `package-lock.json`.
@@ -9,11 +9,23 @@ pinned versions in `package.json` and locked with integrity hashes in
 ## Build (once, needs network)
 
 ```fish
+contextaudit setup
+```
+
+`setup` builds this image from a copy of the recipe compiled into the program
+and gives it the `contextaudit.recipe` label described below.
+
+## Changing the recipe (contributors only)
+
+To regenerate the lockfile, from the repository root:
+
+```fish
 docker run --rm -v "$PWD/checkers/node/image:/w" -w /w node:22-alpine \
   npm install --save-exact --package-lock-only --ignore-scripts express@4 serve-index@1 zod@3
-docker build -t contextaudit/node-candidate:1 \
-  --label contextaudit.recipe=<recipe hash> checkers/node/image
 ```
+
+Then rebuild contextaudit so it embeds the new recipe, and run
+`contextaudit setup`.
 
 Scenarios pin the image by its recipe: the hash of `Dockerfile`,
 `package.json` and `package-lock.json` (`contextaudit::recipe::recipe_hash`),
