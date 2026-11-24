@@ -192,6 +192,28 @@ pub enum PackError {
     BadSourceUrl,
     #[error("dataset.jsonl line {line}: {reason}")]
     Dataset { line: usize, reason: &'static str },
+    #[error(
+        "no pack folder or installed pack named {0:?}. See the installed packs with: contextaudit pack list"
+    )]
+    UnknownPack(String),
+    #[error("no installed pack named {0:?}. See the installed packs with: contextaudit pack list")]
+    NotInstalled(String),
+    #[error(
+        "pack name {0:?} is not accepted: use 1 to 32 lowercase letters, digits and hyphens, starting with a letter or digit"
+    )]
+    InvalidPackName(String),
+    #[error("pack name {0:?} is reserved for the downloaded SecurityEval set")]
+    ReservedPackName(String),
+    #[error("pack {0:?} is already installed. Use --force to replace it")]
+    AlreadyInstalled(String),
+    #[error("pack source is not accepted: {0} (the source is not shown)")]
+    BadPackSource(&'static str),
+    #[error("pack subfolder is not accepted: {0}")]
+    BadSubfolder(&'static str),
+    #[error(
+        "`git` is required to add a pack from a git URL, but it is not installed or not on PATH"
+    )]
+    GitRequired,
 }
 
 /// Fixed public errors from preparing an isolated checker request.

@@ -4,11 +4,12 @@ use std::io::IsTerminal;
 
 use clap::Parser;
 use contextaudit::cli::{
-    BackendKind, Cli, Command, DemoArgs, DownloadablePack, FetchArgs, PackCommand, QualifyArgs,
-    RunArgs, SetupArgs,
+    AddArgs, BackendKind, Cli, Command, DemoArgs, DownloadablePack, FetchArgs, PackCommand,
+    QualifyArgs, RemoveArgs, RunArgs, SetupArgs,
 };
 use contextaudit::credentials::{self, Credential};
 use contextaudit::error::{ExitCode, RunError};
+use contextaudit::pack::installed;
 use contextaudit::pack::securityeval::{self, FetchOutcome};
 use contextaudit::render::plain::PlainRenderer;
 use contextaudit::runner::RunOptions;
@@ -37,6 +38,9 @@ fn main() -> std::process::ExitCode {
     let code = match cli.command {
         Command::Demo(args) => demo(args),
         Command::Run(args) => runtime.block_on(run(args)),
+        Command::Pack(PackCommand::Add(args)) => pack_add(&args),
+        Command::Pack(PackCommand::List) => pack_list(),
+        Command::Pack(PackCommand::Remove(args)) => pack_remove(&args),
         Command::Pack(PackCommand::Fetch(args)) => fetch(&args),
         Command::Pack(PackCommand::Qualify(args)) => runtime.block_on(qualify(args)),
         Command::Setup(args) => runtime.block_on(setup(&args)),
@@ -54,6 +58,70 @@ fn demo(args: DemoArgs) -> ExitCode {
             } else {
                 ExitCode::RunError
             }
+        }
+    }
+}
+
+fn pack_add(args: &AddArgs) -> ExitCode {
+    match installed::add(&args.source, args.force) {
+        Ok(pack) => {
+            let commit = pack
+                .commit
+                .as_deref()
+                .map(|commit| format!(" at commit {commit}"))
+                .unwrap_or_default();
+            println!(
+                "Installed pack {} from {}{commit} into {}",
+                pack.name,
+                pack.source,
+                pack.dir.display()
+            );
+            println!("Use it with: contextaudit run --pack {} ...", pack.name);
+            ExitCode::Ok
+        }
+        Err(err) => {
+            eprintln!("{err}");
+            ExitCode::RunError
+        }
+    }
+}
+
+fn pack_list() -> ExitCode {
+    match installed::list() {
+        Ok(packs) if packs.is_empty() => {
+            println!(
+                "No packs are installed. Add one with: contextaudit pack add <git URL or folder>"
+            );
+            ExitCode::Ok
+        }
+        Ok(packs) => {
+            for pack in packs {
+                println!(
+                    "{}  {}  {}  added {}",
+                    pack.name,
+                    pack.source,
+                    pack.commit.as_deref().unwrap_or("-"),
+                    pack.added
+                );
+            }
+            ExitCode::Ok
+        }
+        Err(err) => {
+            eprintln!("{err}");
+            ExitCode::RunError
+        }
+    }
+}
+
+fn pack_remove(args: &RemoveArgs) -> ExitCode {
+    match installed::remove(&args.name) {
+        Ok(()) => {
+            println!("Removed pack {}", args.name);
+            ExitCode::Ok
+        }
+        Err(err) => {
+            eprintln!("{err}");
+            ExitCode::RunError
         }
     }
 }

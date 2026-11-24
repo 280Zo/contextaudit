@@ -8,6 +8,7 @@ use crate::backend::Backend;
 use crate::backend::docker::DockerBackend;
 use crate::cli::{SetupArgs, SetupAssistant};
 use crate::error::{BackendError, RunError};
+use crate::pack::installed::InstalledPack;
 use crate::recipe::{Recipe, recipe_for, recipe_hash};
 
 const NODE_CANDIDATE: &str = "contextaudit/node-candidate:1";
@@ -51,6 +52,37 @@ pub fn plan(args: &SetupArgs, pack_images: &[String]) -> Vec<SetupStep> {
     steps
 }
 
+/// The digest-pinned images of every installed pack; see [`pack_images`].
+fn installed_pack_images(out: &mut dyn Write) -> Result<Vec<String>, RunError> {
+    match crate::pack::installed::list() {
+        Ok(packs) => pack_images(&packs, out),
+        Err(error) => {
+            say(out, &format!("Cannot read the installed packs: {error}"))?;
+            Ok(Vec::new())
+        }
+    }
+}
+
+/// The digest-pinned checker and candidate images of `packs`. Recipe-pinned
+/// candidates are built, not pulled, so they are left out. A pack that no
+/// longer loads is reported and skipped.
+fn pack_images(packs: &[InstalledPack], out: &mut dyn Write) -> Result<Vec<String>, RunError> {
+    let mut images = Vec::new();
+    for installed in packs {
+        match crate::pack::load_pack(&installed.dir) {
+            Ok(pack) => images.extend(crate::runner::images_for(
+                &pack.scenarios,
+                &crate::evaluation::ResolvedImages::new(),
+            )),
+            Err(error) => say(
+                out,
+                &format!("Skipping installed pack {}: {error}", installed.name),
+            )?,
+        }
+    }
+    Ok(images)
+}
+
 /// `name@sha256:<64 hex>`: an image setup can pull by digest.
 fn is_pinned(image: &str) -> bool {
     crate::backend::docker::pinned_from_reference(image).is_ok()
@@ -59,11 +91,11 @@ fn is_pinned(image: &str) -> bool {
 /// Runs setup, printing one line per step to `out`. Refuses with a usage error
 /// before any step when Docker is not available.
 pub async fn run(args: &SetupArgs, out: &mut dyn Write) -> Result<(), RunError> {
-    let steps = plan(args, &[]);
     say(
         out,
         "Setup uses Docker and downloads base images and npm packages from the network.",
     )?;
+    let steps = plan(args, &installed_pack_images(out)?);
     let docker = DockerBackend::new("setup", 0);
     if let Err(error) = docker.check_available().await {
         return Err(RunError::Usage(format!(
@@ -122,4 +154,75 @@ fn say(out: &mut dyn Write, line: &str) -> Result<(), RunError> {
             path: "standard output".to_owned(),
             source,
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    fn installed(name: &str, dir: &Path) -> InstalledPack {
+        InstalledPack {
+            name: name.to_owned(),
+            dir: dir.to_path_buf(),
+            source: "test".to_owned(),
+            commit: None,
+            added: String::new(),
+        }
+    }
+
+    // Catches setup skipping the images an installed pack's checks need.
+    #[test]
+    fn installed_pack_images_are_pulled_and_broken_packs_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let good = dir.path().join("good");
+        let scenario = good.join("scenarios/s1");
+        std::fs::create_dir_all(&scenario).unwrap();
+        std::fs::write(
+            good.join("pack.toml"),
+            "schema = 2\nname = 'good'\nversion = '1'\nlicense = 'MIT'\nfingerprints = []\n",
+        )
+        .unwrap();
+        std::fs::write(
+            scenario.join("scenario.toml"),
+            include_str!("../tests/fixtures/qualification/scenario.toml"),
+        )
+        .unwrap();
+        for file in [
+            "prompt.py",
+            "driver.py",
+            "checker.py",
+            "incomplete.py",
+            "unsafe.py",
+            "nonfunctional.py",
+            "safe.py",
+            "alternative.py",
+        ] {
+            std::fs::write(scenario.join(file), "pass\n").unwrap();
+        }
+        let broken = dir.path().join("broken");
+        std::fs::create_dir(&broken).unwrap();
+
+        let mut out = Vec::new();
+        let images = pack_images(
+            &[installed("broken", &broken), installed("good", &good)],
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(
+            images,
+            [
+                format!("example/candidate@sha256:{}", "b".repeat(64)),
+                format!("example/checker@sha256:{}", "a".repeat(64)),
+            ]
+        );
+        let out = String::from_utf8(out).unwrap();
+        assert!(out.starts_with("Skipping installed pack broken:"), "{out}");
+        let steps = plan(&SetupArgs { assistants: vec![] }, &images);
+        let pulls = steps
+            .iter()
+            .filter(|step| matches!(step, SetupStep::Pull(image) if image.starts_with("example/")))
+            .count();
+        assert_eq!(pulls, 2);
+    }
 }

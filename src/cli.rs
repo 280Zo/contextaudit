@@ -28,7 +28,7 @@ pub enum Command {
     Demo(DemoArgs),
     /// Run a pack against the none, baseline and candidate variants.
     Run(RunArgs),
-    /// Manage downloadable scenario packs.
+    /// Install and manage scenario packs.
     #[command(subcommand)]
     Pack(PackCommand),
     /// Build the assistant and checker images and pull the pinned ones. Needs
@@ -101,10 +101,35 @@ impl From<DemoArgs> for crate::demo::DemoOptions {
 
 #[derive(Debug, Subcommand)]
 pub enum PackCommand {
+    /// Install a pack from a git URL or a folder, so `--pack <name>` finds it.
+    /// Git sources use your `git` and the network.
+    Add(AddArgs),
+    /// Show the installed packs.
+    List,
+    /// Delete an installed pack.
+    Remove(RemoveArgs),
     /// Download a pack into your per-user cache, for your own use.
     Fetch(FetchArgs),
     /// Prove a pack's independent checks agree with five known answers and record a receipt.
     Qualify(QualifyArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct AddArgs {
+    /// A pack folder, or a git URL (https://, ssh://, git@ or file://) with an
+    /// optional `#<subfolder>` for repositories that hold several packs.
+    #[arg(value_name = "SOURCE")]
+    pub source: String,
+    /// Replace an installed pack of the same name.
+    #[arg(long)]
+    pub force: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct RemoveArgs {
+    /// Name of the installed pack, as `pack list` shows it.
+    #[arg(value_name = "NAME")]
+    pub name: String,
 }
 
 #[derive(Debug, Args)]
@@ -134,8 +159,9 @@ pub enum DownloadablePack {
 
 #[derive(Debug, Args)]
 pub struct RunArgs {
-    /// Scenario pack folder, or `securityeval` for the downloaded SecurityEval
-    /// set (give a local folder with that name as `./securityeval`).
+    /// Scenario pack folder, the name of an installed pack (a folder that
+    /// exists wins), or `securityeval` for the downloaded SecurityEval set
+    /// (give a local folder with that name as `./securityeval`).
     #[arg(long)]
     pub pack: PathBuf,
     /// Folder holding the current context files.

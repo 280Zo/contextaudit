@@ -1,6 +1,7 @@
 //! Scenario packs: a folder of scenarios plus the checks that score them.
 
 pub mod cache;
+pub mod installed;
 pub mod securityeval;
 
 use std::collections::BTreeMap;
@@ -265,7 +266,8 @@ pub struct ResolvedPack {
 
 /// Resolves `--pack`. The exact value `securityeval` always names the
 /// downloaded SecurityEval set (a local folder of that name is given as
-/// `./securityeval`); anything else is a pack folder.
+/// `./securityeval`); a path that exists is a pack folder; anything else is
+/// the name of an installed pack. Never downloads.
 pub fn resolve_pack(arg: &Path) -> Result<ResolvedPack, PackError> {
     if arg.as_os_str() == securityeval::NAME {
         let converted = securityeval::load_cached()?;
@@ -275,8 +277,14 @@ pub fn resolve_pack(arg: &Path) -> Result<ResolvedPack, PackError> {
             notice,
         });
     }
+    let dir = if std::fs::symlink_metadata(arg).is_ok() {
+        arg.to_path_buf()
+    } else {
+        let name = arg.to_str().unwrap_or_default();
+        installed::find(name)?.ok_or_else(|| PackError::UnknownPack(arg.display().to_string()))?
+    };
     Ok(ResolvedPack {
-        pack: load_pack(arg)?,
+        pack: load_pack(&dir)?,
         notice: None,
     })
 }
@@ -286,11 +294,13 @@ pub fn resolve_pack(arg: &Path) -> Result<ResolvedPack, PackError> {
 /// Layout: `pack.toml` at the root and one `scenarios/<id>/scenario.toml` per
 /// scenario, with its prompt and reference files beside it. Symlinks, files
 /// over 1 MiB, more than [`MAX_PACK_FILES`] files and more than
-/// [`MAX_SCENARIOS`] scenarios are rejected.
+/// [`MAX_SCENARIOS`] scenarios are rejected. A top-level
+/// [`installed::RECORD_FILE`] is not part of the pack and is ignored.
 pub fn load_pack(dir: &Path) -> Result<Pack, PackError> {
-    let files = crate::variant::load_folder_limited(dir, MAX_PACK_FILES, MAX_PACK_BYTES, true)
+    let mut files = crate::variant::load_folder_limited(dir, MAX_PACK_FILES, MAX_PACK_BYTES, true)
         .map_err(|err| from_variant_error(dir, err))?
         .files;
+    files.remove(installed::RECORD_FILE);
 
     let pack: PackFile = parse_toml(&files, PACK_TOML)?;
     for (field, value) in [

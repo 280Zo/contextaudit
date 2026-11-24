@@ -406,8 +406,13 @@ pub(crate) fn load_from(root: &Path, pin: &Pin<'_>) -> Result<Converted, PackErr
 }
 
 /// Runs git with `args` (no shell), no prompts, only `protocol` allowed,
-/// output captured, and killed after [`GIT_TIMEOUT`].
-fn run_git(step: &'static str, protocol: &str, args: &[&OsStr]) -> Result<(), PackError> {
+/// output captured, and killed after [`GIT_TIMEOUT`]. Returns its standard
+/// output, at most 64 KiB.
+pub(crate) fn run_git(
+    step: &'static str,
+    protocol: &str,
+    args: &[&OsStr],
+) -> Result<Vec<u8>, PackError> {
     let mut child = Command::new("git")
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -445,12 +450,10 @@ fn run_git(step: &'static str, protocol: &str, args: &[&OsStr]) -> Result<(), Pa
             }
         }
     };
-    if let Some(handle) = stdout {
-        let _ = handle.join();
-    }
+    let stdout = stdout.and_then(|h| h.join().ok()).unwrap_or_default();
     let stderr = stderr.and_then(|h| h.join().ok()).unwrap_or_default();
     if status.success() {
-        return Ok(());
+        return Ok(stdout);
     }
     let last = String::from_utf8_lossy(&stderr)
         .lines()
