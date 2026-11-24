@@ -51,7 +51,7 @@ impl ClaudeCodeAssistant {
 }
 
 const IMAGE_REPOSITORY: &str = "contextaudit/claude-code";
-const IMAGE_TAG: &str = "contextaudit/claude-code:2.1.308";
+pub(crate) const IMAGE_TAG: &str = "contextaudit/claude-code:2.1.308";
 /// The image's own PATH is replaced by the sandbox, so the program is named in full.
 const CLAUDE_BIN: &str = "/opt/claude-code/node_modules/.bin/claude";
 const PROMPT_FILE: &str = ".ctxy/prompt.txt";

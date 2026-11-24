@@ -18,6 +18,7 @@ pub mod network;
 pub mod pack;
 pub mod qualification;
 pub mod qualify;
+pub mod recipe;
 pub mod render;
 pub mod runner;
 pub mod stats;

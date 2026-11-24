@@ -9,7 +9,7 @@ use crate::local_model::LocalModel;
 use crate::pack::Scenario;
 
 pub const NAME: &str = "opencode";
-const IMAGE_TAG: &str = "contextaudit/opencode:2.1.3";
+pub(crate) const IMAGE_TAG: &str = "contextaudit/opencode:2.1.3";
 const HOME: &str = "/tmp/opencode-home";
 const LAUNCHER: &str = include_str!("../../assistants/opencode/run.mjs");
 
