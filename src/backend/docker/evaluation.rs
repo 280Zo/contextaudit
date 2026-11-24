@@ -29,6 +29,8 @@ use crate::evaluation::request::{Prepared, prepare_request};
 use crate::evaluation::{CheckExecution, EvaluationExecution, EvaluationRequest};
 
 const EVALUATION_LABEL: &str = "contextaudit.evaluation";
+const MISSING_IMAGE: &str = "a checker/candidate image is not on this machine and nothing is \
+                             downloaded automatically; run `contextaudit setup`";
 
 fn invalid(reason: &'static str) -> BackendError {
     BackendError::Evaluation(reason)
@@ -450,9 +452,11 @@ struct DockerDaemon(Docker);
 #[async_trait]
 impl EvaluationDaemon for DockerDaemon {
     async fn image_present(&self, image: &str) -> Result<(), BackendError> {
-        self.0.inspect_image(image).await.map(|_| ()).map_err(|_| {
-            invalid("checker/candidate image is not available locally; no download attempted")
-        })
+        self.0
+            .inspect_image(image)
+            .await
+            .map(|_| ())
+            .map_err(|_| invalid(MISSING_IMAGE))
     }
     async fn create_network(&self, body: NetworkCreateRequest) -> Result<String, BackendError> {
         self.0

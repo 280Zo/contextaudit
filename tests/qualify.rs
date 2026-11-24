@@ -503,20 +503,17 @@ async fn the_scenario_option_selects_only_that_scenario() {
 // (e) Nothing is evaluated, and nothing is downloaded, when the machine cannot
 // do the job.
 #[tokio::test]
-async fn missing_images_are_refused_before_anything_runs_with_pull_commands() {
+async fn missing_images_are_refused_before_anything_runs_pointing_to_setup() {
     let dir = pack(1);
     let (report, counters) = qualify_with(dir.path(), None, Judge::ImagesMissing).await;
     let error = report.unwrap_err();
     assert_eq!(error.exit_code(), ExitCode::Usage);
     let message = error.to_string();
-    assert!(
-        message.contains("docker pull example/checker@sha256:"),
-        "{message}"
-    );
-    assert!(
-        message.contains("docker pull example/candidate@sha256:"),
-        "{message}"
-    );
+    assert!(message.contains("example/checker@sha256:"), "{message}");
+    assert!(message.contains("example/candidate@sha256:"), "{message}");
+    assert!(message.contains("run `contextaudit setup`"), "{message}");
+    assert!(!message.contains("docker pull"), "{message}");
+    assert!(!message.contains("assistants/"), "{message}");
     assert!(
         message.contains("Nothing is downloaded for you"),
         "{message}"

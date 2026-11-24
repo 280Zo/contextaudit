@@ -655,3 +655,12 @@ async fn backends_that_cannot_run_checks_refuse_to_prepare_for_them() {
     assert!(LocalBackend::new().prepare_evaluation(&[]).await.is_ok());
     assert!(FakeBackend::new().prepare_evaluation(&images).await.is_ok());
 }
+
+#[test]
+fn a_missing_image_points_to_setup_and_downloads_nothing() {
+    let text = invalid(MISSING_IMAGE).to_string();
+    assert!(text.contains("run `contextaudit setup`"), "{text}");
+    assert!(text.contains("nothing is downloaded"), "{text}");
+    assert!(!text.contains("assistants/"), "{text}");
+    assert!(!text.contains("docker pull"), "{text}");
+}

@@ -228,20 +228,17 @@ async fn the_local_backend_is_refused_before_anything_runs() {
 }
 
 #[tokio::test]
-async fn missing_images_are_reported_with_pull_commands_and_nothing_is_downloaded() {
+async fn missing_images_point_to_setup_and_nothing_is_downloaded() {
     let (_dir, args) = setup(PLAIN, SECURE);
     let (result, events) = run_with(&args, support::Judge::ImagesMissing).await;
     let error = result.unwrap_err();
     assert_eq!(error.exit_code(), ExitCode::Usage);
     let message = error.to_string();
-    assert!(
-        message.contains("docker pull example/checker@sha256:"),
-        "{message}"
-    );
-    assert!(
-        message.contains("docker pull example/candidate@sha256:"),
-        "{message}"
-    );
+    assert!(message.contains("example/checker@sha256:"), "{message}");
+    assert!(message.contains("example/candidate@sha256:"), "{message}");
+    assert!(message.contains("run `contextaudit setup`"), "{message}");
+    assert!(!message.contains("docker pull"), "{message}");
+    assert!(!message.contains("assistants/"), "{message}");
     assert!(
         message.contains("Nothing is downloaded for you"),
         "{message}"

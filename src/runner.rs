@@ -204,14 +204,11 @@ pub(crate) async fn evaluation_refusal(
         ));
     }
     backend.prepare_evaluation(images).await.err().map(|error| {
-        let pulls: String = images
-            .iter()
-            .map(|image| format!("\n  docker pull {image}"))
-            .collect();
+        let listed: String = images.iter().map(|image| format!("\n  {image}")).collect();
         format!(
             "the independent checks need these images on this machine and at least one \
-             is missing ({error}). Nothing is downloaded for you; fetch them yourself, \
-             for example:{pulls}"
+             is missing ({error}). Nothing is downloaded for you; run `contextaudit setup` \
+             to build or fetch them:{listed}"
         )
     })
 }
@@ -521,8 +518,8 @@ async fn resolve_assistant_images(
                 let name = assistant.name().to_owned();
                 return Err(RunError::Usage(format!(
                     "the image {tag:?} for assistant {name} was not found on this machine \
-                     ({error}). Nothing is downloaded for you; build it from the recipe in \
-                     assistants/{name}/ (see its README.md)"
+                     ({error}). Nothing is downloaded for you; run `contextaudit setup` \
+                     to build it"
                 )));
             }
         }
@@ -550,7 +547,8 @@ async fn relay_image_refusal(
         .map(|error| {
             format!(
                 "the network relay needs this image on this machine and it is missing \
-                 ({error}). Nothing is downloaded for you; fetch it yourself:\n  docker pull {image}"
+                 ({error}). Nothing is downloaded for you; run `contextaudit setup` to \
+                 fetch it:\n  {image}"
             )
         })
 }
@@ -1258,7 +1256,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_missing_local_image_says_where_the_recipe_is_and_downloads_nothing() {
+    async fn a_missing_local_image_points_to_setup_and_downloads_nothing() {
         let fake = FakeBackend::new();
         let mut assistants = vec![Netty::boxed()];
         let err = resolve_assistant_images(&mut assistants, &fake)
@@ -1267,7 +1265,8 @@ mod tests {
         assert!(matches!(err, RunError::Usage(_)), "{err:?}");
         let text = err.to_string();
         assert!(text.contains("ctxy/netty:1"), "{text}");
-        assert!(text.contains("assistants/netty"), "{text}");
+        assert!(text.contains("run `contextaudit setup`"), "{text}");
+        assert!(!text.contains("assistants/"), "{text}");
         assert!(text.contains("Nothing is downloaded"), "{text}");
         assert!(
             !fake
@@ -1278,16 +1277,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_missing_relay_image_prints_a_pull_command_and_downloads_nothing() {
+    async fn a_missing_relay_image_points_to_setup_and_downloads_nothing() {
         let missing = FakeBackend::new().with_missing_images();
         let assistants = vec![Netty::boxed()];
         let text = relay_image_refusal(&assistants, &missing)
             .await
             .expect("a refusal");
-        assert!(
-            text.contains(&format!("docker pull {}", crate::network::RELAY_IMAGE)),
-            "{text}"
-        );
+        assert!(text.contains(crate::network::RELAY_IMAGE), "{text}");
+        assert!(text.contains("run `contextaudit setup`"), "{text}");
+        assert!(!text.contains("docker pull"), "{text}");
+        assert!(!text.contains("assistants/"), "{text}");
         assert!(text.contains("Nothing is downloaded"), "{text}");
         assert!(
             relay_image_refusal(&assistants, &FakeBackend::new())
