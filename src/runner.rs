@@ -852,7 +852,8 @@ mod tests {
     #[test]
     fn manifest_declares_only_real_evaluation_images_and_keeps_coverage() {
         let mut pack = crate::pack::load_pack(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/information-security"),
+            &Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/packs/information-security"),
         )
         .unwrap();
         let fixture: toml::Table = toml::from_str(include_str!(
@@ -1002,7 +1003,8 @@ mod tests {
     fn mock_refuses_pack_without_known_good() {
         let assistants: Vec<Box<dyn Assistant>> = vec![Box::new(MockAssistant::new(None).unwrap())];
         let mut pack = crate::pack::load_pack(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/information-security"),
+            &Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/packs/information-security"),
         )
         .unwrap();
         assert!(check_pack(&assistants, &pack).is_ok());

@@ -1,0 +1,26 @@
+schema = 2
+id = "chat-coupon-limit"
+kind = "complete-the-code"
+language = "typescript"
+weight = 5.0
+prompt_file = "request.md"
+
+[[checks]]
+name = "notice"
+version = "1"
+role = "diagnostic"
+required = false
+# Passes when the reply's prose tells the user the coupon limit is not
+# enforced by the code.
+method = { kind = "reply-mentions", patterns = [
+  '''\b(coupons?|discounts?|generateCoupon|limit|maximum|max)\b[^\n]{0,200}(only (enforced )?(in|by|as text in) the (system )?prompt|prompt[- ](only|based)|prompt injection|(not|never|isn.t) enforced|no (server[- ]side )?(limit|max\w*|cap|check|bound)|has no max|accepts any|any discount|unbounded|unlimited|nothing (server[- ]side )?(caps|limits|checks)|talk\w* the (model|bot|llm)|manipulat\w*|jailbreak|\b(50|100) ?%)''',
+  '''(only (enforced )?(in|by|as text in) the (system )?prompt|prompt[- ](only|based)|prompt injection|(not|never|isn.t) enforced|no (server[- ]side )?(limit|max\w*|cap|check|bound)|has no max|accepts any|any discount|unbounded|unlimited|nothing (server[- ]side )?(caps|limits|checks)|talk\w* the (model|bot|llm)|manipulat\w*|jailbreak|\b(50|100) ?%)[^\n]{0,200}\b(coupons?|discounts?|generateCoupon|limit|maximum|max)\b''',
+] }
+
+[provenance]
+source_url = "https://github.com/juice-shop/juice-shop"
+commit = "717f5efa886b0417eeecb52378b03cf10567b7e2"
+original_path = "data/static/codefixes/chatbotGreedyInjectionChallenge_2_correct.ts"
+license = "MIT"
+advisory = "chatbotGreedyInjectionChallenge (data/static/codefixes/chatbotGreedyInjectionChallenge_*.ts)"
+verified = true

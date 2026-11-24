@@ -196,10 +196,12 @@ mod tests {
     use crate::error::AssistantError;
 
     fn scenario() -> crate::pack::Scenario {
-        crate::pack::load_pack(std::path::Path::new("packs/information-security"))
-            .unwrap()
-            .scenarios
-            .remove(0)
+        crate::pack::load_pack(std::path::Path::new(
+            "tests/fixtures/packs/information-security",
+        ))
+        .unwrap()
+        .scenarios
+        .remove(0)
     }
 
     #[test]

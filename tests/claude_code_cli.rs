@@ -68,7 +68,8 @@ impl Setup {
         command
             .args(["run", "--assistant", "claude-code", "--pack"])
             .arg(
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/information-security"),
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures/packs/information-security"),
             )
             .arg("--baseline")
             .arg(self.dir.path().join("baseline"))

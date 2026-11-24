@@ -963,8 +963,10 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     #[ignore = "needs a running Docker daemon and the pinned Python image"]
     async fn shipped_checkers_fail_the_empty_stand_in_for_an_unusable_answer() {
-        let pack =
-            crate::pack::load_pack(std::path::Path::new("packs/information-security")).unwrap();
+        let pack = crate::pack::load_pack(std::path::Path::new(
+            "tests/fixtures/packs/information-security",
+        ))
+        .unwrap();
         let run_id = format!("emptytest-{}", std::process::id());
         let backend = crate::backend::build_backend(crate::cli::BackendKind::Docker, &run_id, 0);
         backend.check_available().await.unwrap();

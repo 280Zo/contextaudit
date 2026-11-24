@@ -256,11 +256,11 @@ async fn a_backend_without_checks_is_told_to_use_docker_not_setup() {
     assert!(!message.contains("contextaudit setup"), "{message}");
 }
 
-#[test]
-fn shipped_node_tasks_pin_the_current_recipe() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("packs");
+/// Counts the Node tasks in the packs under `root`, asserting each pins the
+/// current recipe.
+fn assert_node_tasks_pin_the_current_recipe(root: &Path) -> usize {
     let mut found = 0;
-    for pack in fs::read_dir(&root).unwrap() {
+    for pack in fs::read_dir(root).unwrap() {
         let scenarios = pack.unwrap().path().join("scenarios");
         let Ok(entries) = fs::read_dir(&scenarios) else {
             continue;
@@ -281,7 +281,19 @@ fn shipped_node_tasks_pin_the_current_recipe() {
             }
         }
     }
-    assert!(found > 0);
+    found
+}
+
+// Catches a recipe change that would leave the published Node tasks pinned to
+// the old recipe: the fixture holds the pin those packs carry. With
+// CONTEXTAUDIT_PACKS_DIR set, the packs themselves are checked too.
+#[test]
+fn shipped_node_tasks_pin_the_current_recipe() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs");
+    assert!(assert_node_tasks_pin_the_current_recipe(&fixtures) > 0);
+    if let Some(packs) = std::env::var_os("CONTEXTAUDIT_PACKS_DIR") {
+        assert!(assert_node_tasks_pin_the_current_recipe(Path::new(&packs)) > 0);
+    }
 }
 
 #[test]

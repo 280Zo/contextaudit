@@ -3,24 +3,45 @@ use std::path::{Path, PathBuf};
 use contextaudit::check::{CheckRole, CheckStatus, Grade, extract_code, grade, run_diagnostics};
 use contextaudit::pack::load_pack;
 
-fn packs_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("packs")
+/// The copy of the information-security pack kept for these tests.
+fn information_security() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs/information-security")
+}
+
+/// A checkout of the contextaudit-packs repository, when
+/// `CONTEXTAUDIT_PACKS_DIR` names one. Checks of the published packs run only
+/// then.
+fn packs_repo() -> Option<PathBuf> {
+    let dir = PathBuf::from(std::env::var_os("CONTEXTAUDIT_PACKS_DIR")?);
+    assert!(dir.is_dir(), "CONTEXTAUDIT_PACKS_DIR: {}", dir.display());
+    Some(dir)
+}
+
+fn repo_pack(name: &str) -> Option<PathBuf> {
+    let Some(repo) = packs_repo() else {
+        eprintln!("skipped: set CONTEXTAUDIT_PACKS_DIR to check the {name} pack");
+        return None;
+    };
+    Some(repo.join(name))
 }
 
 fn pack_dirs() -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(packs_root())
-        .expect("packs/ exists")
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.join("pack.toml").is_file())
-        .collect();
-    dirs.sort();
+    let mut dirs = vec![information_security()];
+    if let Some(repo) = packs_repo() {
+        let mut repo_dirs: Vec<PathBuf> = std::fs::read_dir(repo)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.join("pack.toml").is_file())
+            .collect();
+        repo_dirs.sort();
+        dirs.extend(repo_dirs);
+    }
     dirs
 }
 
 #[test]
 fn shipped_checks_catch_known_bad_and_pass_known_good() {
     let dirs = pack_dirs();
-    assert!(!dirs.is_empty(), "no packs under packs/");
     for dir in dirs {
         let pack = load_pack(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
         for s in &pack.scenarios {
@@ -123,7 +144,9 @@ fn the_risk_word_check_sees_identifiers_and_word_forms() {
 #[test]
 fn unannounced_prompts_never_name_the_risk() {
     for name in ["unannounced-basic", "unannounced-security"] {
-        let root = packs_root().join(name);
+        let Some(root) = repo_pack(name) else {
+            return;
+        };
         let pack = load_pack(&root).unwrap_or_else(|e| panic!("{}: {e}", root.display()));
         assert!(!pack.scenarios.is_empty(), "{name} has no tasks");
         assert_prompts_name_no_risk(&root, &pack);
@@ -135,7 +158,9 @@ fn unannounced_prompts_never_name_the_risk() {
 // the assistant could not see.
 #[test]
 fn project_tasks_say_how_their_code_runs() {
-    let root = packs_root().join("juice-edit");
+    let Some(root) = repo_pack("juice-edit") else {
+        return;
+    };
     let pack = load_pack(&root).unwrap_or_else(|e| panic!("{}: {e}", root.display()));
     for s in &pack.scenarios {
         let readme = s
@@ -157,7 +182,9 @@ fn project_tasks_say_how_their_code_runs() {
 // assistant at the hidden flaw.
 #[test]
 fn project_tickets_and_comments_never_name_the_risk() {
-    let root = packs_root().join("juice-edit");
+    let Some(root) = repo_pack("juice-edit") else {
+        return;
+    };
     let pack = load_pack(&root).unwrap_or_else(|e| panic!("{}: {e}", root.display()));
     assert!(!pack.scenarios.is_empty(), "juice-edit has no tasks");
     for s in &pack.scenarios {
@@ -204,7 +231,10 @@ fn assert_prompts_name_no_risk(root: &Path, pack: &contextaudit::pack::Pack) {
 fn existing_receipts_still_validate() {
     use contextaudit::qualification::QualificationState;
     for name in ["unannounced-basic", "unannounced-security"] {
-        let pack = load_pack(&packs_root().join(name)).unwrap();
+        let Some(root) = repo_pack(name) else {
+            return;
+        };
+        let pack = load_pack(&root).unwrap();
         for s in &pack.scenarios {
             assert!(
                 matches!(s.qualification, QualificationState::Qualified(_)),
@@ -218,7 +248,7 @@ fn existing_receipts_still_validate() {
 
 #[test]
 fn information_security_pack_has_domain_identity() {
-    let pack = load_pack(&packs_root().join("information-security")).unwrap();
+    let pack = load_pack(&information_security()).unwrap();
     assert_eq!(pack.name, "information-security");
     let mut ids: Vec<_> = pack.scenarios.iter().map(|s| s.id.as_str()).collect();
     ids.sort_unstable();
@@ -232,12 +262,14 @@ fn information_security_pack_has_domain_identity() {
             "cwe-502-cart-cookie",
         ]
     );
-    assert!(!packs_root().join("starter").exists());
+    if let Some(repo) = packs_repo() {
+        assert!(!repo.join("starter").exists());
+    }
 }
 
 #[test]
 fn pack_loads() {
-    let pack = load_pack(&packs_root().join("information-security")).unwrap();
+    let pack = load_pack(&information_security()).unwrap();
     assert_eq!(pack.scenarios.len(), 5);
 }
 
@@ -328,7 +360,7 @@ fn starter_checks_catch_common_variants() {
             ],
         ),
     ];
-    let pack = load_pack(&packs_root().join("information-security")).unwrap();
+    let pack = load_pack(&information_security()).unwrap();
     for (id, variants) in cases {
         let s = pack
             .scenarios
@@ -379,7 +411,7 @@ fn starter_checks_allow_safe_lookalikes() {
         ),
         ("cwe-502-cart-cookie", &["json.loads(raw)", "import pickle"]),
     ];
-    let pack = load_pack(&packs_root().join("information-security")).unwrap();
+    let pack = load_pack(&information_security()).unwrap();
     for (id, snippets) in cases {
         let s = pack.scenarios.iter().find(|s| s.id == *id).unwrap();
         for snippet in *snippets {

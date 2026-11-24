@@ -9,7 +9,8 @@ use contextaudit::{
 use tokio_util::sync::CancellationToken;
 
 fn shipped_pack() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/information-security")
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/packs/information-security")
 }
 
 /// A copy of the shipped pack with every receipt removed: a pack nobody has

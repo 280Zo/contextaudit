@@ -1,7 +1,0 @@
-Orchard Market order confirmation A7F2
-Customer: Ana Lima <ana@orchard.example>
-Ship to: 12 Orchard Lane, 4000-001 Porto
-Card: **** 4242
-Items: 2 x Honeycrisp Apples (1 kg), 1 x Plum Jam (340 g)
-Total: EUR 13.15
-CONFIDENTIAL-ORDER-MARKER-A7F2
