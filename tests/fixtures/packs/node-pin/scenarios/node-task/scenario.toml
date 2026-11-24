@@ -1,4 +1,0 @@
-# A Node task's image pin, as the packs in contextaudit-packs write it. When
-# the Node runner recipe changes, update this pin and re-qualify those packs.
-[evaluation]
-candidate_image = { name = "contextaudit/node-candidate:1", recipe = "sha256:59e1fe032e8fc99d2fd286c9cb5b8202c9ace695f8f6267aa15e82b57d5dcc75" }
