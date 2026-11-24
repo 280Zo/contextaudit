@@ -392,8 +392,11 @@ async fn execute(slots: &mut [Slot<'_>], backend: &dyn Backend) -> Result<(), Ru
     if todo.is_empty() {
         return Ok(());
     }
-    let images = crate::runner::images_for(todo);
     backend.check_available().await?;
+    let resolved = crate::runner::resolve_recipe_images(backend, todo.iter().copied())
+        .await
+        .map_err(RunError::Usage)?;
+    let images = crate::runner::images_for(todo, &resolved);
     if let Some(message) =
         crate::runner::evaluation_refusal(backend, &images, UNSUPPORTED_HINT).await
     {
@@ -404,7 +407,7 @@ async fn execute(slots: &mut [Slot<'_>], backend: &dyn Backend) -> Result<(), Ru
             continue;
         };
         let receipt_rel = receipt_rel.clone();
-        slot.state = match qualify_one(backend, slot.scenario).await {
+        slot.state = match qualify_one(backend, slot.scenario, &resolved).await {
             Ok(bytes) => State::Pending { receipt_rel, bytes },
             Err((problem, references)) => State::Done(ScenarioOutcome::Failed {
                 problem,
@@ -419,7 +422,11 @@ type Failure = (String, Vec<ReferenceReport>);
 
 /// Runs the five references one after another. Returns the receipt bytes only
 /// when every required check got exactly the status its role demands.
-async fn qualify_one(backend: &dyn Backend, scenario: &Scenario) -> Result<Vec<u8>, Failure> {
+async fn qualify_one(
+    backend: &dyn Backend,
+    scenario: &Scenario,
+    resolved: &crate::evaluation::ResolvedImages,
+) -> Result<Vec<u8>, Failure> {
     let evaluation = scenario
         .evaluation
         .as_ref()
@@ -463,7 +470,7 @@ async fn qualify_one(backend: &dyn Backend, scenario: &Scenario) -> Result<Vec<u
                 }],
             },
         };
-        let request = match crate::evaluation::request::from_scenario(scenario, bundle) {
+        let request = match crate::evaluation::request::from_scenario(scenario, bundle, resolved) {
             Ok(request) => request,
             Err(error) => {
                 return Err((
@@ -605,13 +612,20 @@ async fn qualify_one(backend: &dyn Backend, scenario: &Scenario) -> Result<Vec<u
             )
         })
     };
+    let candidate_image = evaluation.candidate_image.identity();
+    if candidate_image.is_empty() {
+        return Err((
+            "the candidate image is not exactly pinned".to_owned(),
+            Vec::new(),
+        ));
+    }
     let receipt = QualificationReceipt {
         schema: 1,
         scenario_id: scenario.id.clone(),
         grading_digest: scenario.grading_digest.clone(),
         protocol_schema: PROTOCOL_SCHEMA,
         checker_image: image(&evaluation.checker_image)?,
-        candidate_image: image(&evaluation.candidate_image)?,
+        candidate_image,
         evidence,
     };
     let mut bytes = serde_json::to_vec_pretty(&receipt)

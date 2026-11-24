@@ -6,7 +6,7 @@ pub mod securityeval;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::assistant::ImageRef;
+use crate::assistant::{ImageRef, ImageSpec};
 use crate::qualification::{QualificationState, grading_digest, validate_receipt};
 use serde::{Deserialize, Serialize};
 
@@ -78,7 +78,7 @@ impl Scenario {
 #[serde(deny_unknown_fields)]
 pub struct EvaluationSpec {
     pub checker_image: ImageRef,
-    pub candidate_image: ImageRef,
+    pub candidate_image: ImageSpec,
     pub candidate_argv: Vec<String>,
     pub driver_files: Vec<String>,
     pub checker_files: Vec<String>,

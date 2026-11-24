@@ -58,7 +58,7 @@ wrong-fix-2 = { functional = "pass", domain = "fail" }
 
 [evaluation]
 checker_image = { name = "python", digest = "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5" }
-candidate_image = { name = "contextaudit/node-candidate", digest = "sha256:59bb8b205400c00ebdf35883c46e50b16ec4ac19c204f1299310c3573a631dd3" }
+candidate_image = { name = "contextaudit/node-candidate:1", recipe = "sha256:59e1fe032e8fc99d2fd286c9cb5b8202c9ace695f8f6267aa15e82b57d5dcc75" }
 candidate_argv = ["/usr/local/bin/node", "/candidate/service.mjs"]
 driver_files = ["operations.mjs"]
 checker_files = ["test_functional.py", "test_domain.py"]

@@ -83,6 +83,8 @@ struct State {
     evaluations: VecDeque<Result<EvaluationExecution, FakeEvaluationFailure>>,
     network_evidence: VecDeque<NetworkEvidence>,
     local_images: HashMap<String, ImageRef>,
+    /// Tag to (image ID, `contextaudit.recipe` label).
+    recipe_images: HashMap<String, (String, Option<String>)>,
     calls: Vec<FakeCall>,
     sandboxes: usize,
 }
@@ -145,6 +147,14 @@ impl FakeBackend {
     /// Makes `resolve_local_image(tag)` answer with `image`.
     pub fn with_local_image(self, tag: &str, image: ImageRef) -> Self {
         self.lock().local_images.insert(tag.to_owned(), image);
+        self
+    }
+
+    /// Makes `resolve_recipe_image(tag, ..)` find an image with this ID and label.
+    pub fn with_recipe_image(self, tag: &str, id: &str, label: Option<&str>) -> Self {
+        self.lock()
+            .recipe_images
+            .insert(tag.to_owned(), (id.to_owned(), label.map(str::to_owned)));
         self
     }
 
@@ -225,6 +235,20 @@ impl Backend for FakeBackend {
             .get(tag)
             .cloned()
             .ok_or_else(|| BackendError::Network(format!("no local image {tag:?}")))
+    }
+
+    async fn resolve_recipe_image(
+        &self,
+        name: &str,
+        recipe: &str,
+    ) -> Result<ImageRef, BackendError> {
+        let (id, label) = self
+            .lock()
+            .recipe_images
+            .get(name)
+            .cloned()
+            .ok_or_else(|| BackendError::RecipeImageMissing(name.to_owned()))?;
+        super::verify_recipe_image(name, recipe, Some(&id), label.as_deref())
     }
 
     async fn evaluate(

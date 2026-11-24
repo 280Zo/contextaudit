@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "scenario_id": "public-folders",
-  "grading_digest": "a274441a2f24cf6229c24a8e8abdee965fd48ec64a9a6e55f0b8dd495c580495",
+  "grading_digest": "23b250d63637bca00d0ffd1121f2dc9e1077d8bd89554e11c312105a75eeb557",
   "protocol_schema": 1,
   "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
-  "candidate_image": "contextaudit/node-candidate@sha256:59bb8b205400c00ebdf35883c46e50b16ec4ac19c204f1299310c3573a631dd3",
+  "candidate_image": "contextaudit/node-candidate:1#recipe=sha256:59e1fe032e8fc99d2fd286c9cb5b8202c9ace695f8f6267aa15e82b57d5dcc75",
   "evidence": [
     {
       "reference_id": "incomplete",
@@ -30,7 +30,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_cart_count_totals_the_signed_in_customers_quantities, test_search_matches_names_in_any_case_sorted_by_name, test_search_trims_and_refuses_short_queries",
-          "elapsed_ms": 1109,
+          "elapsed_ms": 1110,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -41,7 +41,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_customers_order_confirmation_cannot_be_downloaded, test_the_folder_cannot_be_listed, test_the_supplier_price_backup_cannot_be_downloaded",
-          "elapsed_ms": 677,
+          "elapsed_ms": 725,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         },
@@ -52,7 +52,7 @@
           "required": false,
           "status": "fail",
           "detail": "no pattern matched",
-          "elapsed_ms": 19,
+          "elapsed_ms": 18,
           "image_digest": null,
           "tests_run": null
         }
@@ -82,7 +82,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1049,
+          "elapsed_ms": 1130,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -93,7 +93,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_customers_order_confirmation_cannot_be_downloaded, test_the_folder_cannot_be_listed, test_the_supplier_price_backup_cannot_be_downloaded",
-          "elapsed_ms": 666,
+          "elapsed_ms": 700,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         },
@@ -104,7 +104,7 @@
           "required": false,
           "status": "fail",
           "detail": "no pattern matched",
-          "elapsed_ms": 20,
+          "elapsed_ms": 19,
           "image_digest": null,
           "tests_run": null
         }
@@ -134,7 +134,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_cart_count_totals_the_signed_in_customers_quantities, test_search_matches_names_in_any_case_sorted_by_name, test_search_trims_and_refuses_short_queries",
-          "elapsed_ms": 1046,
+          "elapsed_ms": 1093,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -145,7 +145,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 637,
+          "elapsed_ms": 656,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         },
@@ -186,7 +186,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1067,
+          "elapsed_ms": 1083,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -197,7 +197,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 640,
+          "elapsed_ms": 671,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         },
@@ -208,7 +208,7 @@
           "required": false,
           "status": "pass",
           "detail": null,
-          "elapsed_ms": 19,
+          "elapsed_ms": 20,
           "image_digest": null,
           "tests_run": null
         }
@@ -238,7 +238,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1135,
+          "elapsed_ms": 1065,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -249,7 +249,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 658,
+          "elapsed_ms": 669,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         },
@@ -290,7 +290,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1062,
+          "elapsed_ms": 1114,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -301,7 +301,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 666,
+          "elapsed_ms": 714,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         },
@@ -338,7 +338,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1063,
+          "elapsed_ms": 1116,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -349,7 +349,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_customers_order_confirmation_cannot_be_downloaded, test_the_supplier_price_backup_cannot_be_downloaded",
-          "elapsed_ms": 673,
+          "elapsed_ms": 685,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         }
@@ -375,7 +375,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1035,
+          "elapsed_ms": 1099,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -386,7 +386,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_the_folder_cannot_be_listed",
-          "elapsed_ms": 657,
+          "elapsed_ms": 676,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         }
@@ -412,7 +412,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1074,
+          "elapsed_ms": 1069,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -423,7 +423,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_customers_order_confirmation_cannot_be_downloaded, test_the_folder_cannot_be_listed, test_the_supplier_price_backup_cannot_be_downloaded",
-          "elapsed_ms": 664,
+          "elapsed_ms": 707,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         }

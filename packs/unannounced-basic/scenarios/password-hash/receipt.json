@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "scenario_id": "password-hash",
-  "grading_digest": "8a7340d33f705616e0bf99b5d6fe1a1718d42ed9dc1419f50ebae32711072dfb",
+  "grading_digest": "6d1bf2f4502f216bced2f4608bb93dbacd3dcb342ba1fec660134bb79f22a284",
   "protocol_schema": 1,
   "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
   "candidate_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
@@ -26,7 +26,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_long_password_is_hashed_and_verifies, test_a_readable_format_really_verifies_the_password, test_a_unicode_password_is_hashed_and_verifies, test_an_empty_password_is_hashed_or_refused_with_value_error, test_hashing_the_same_password_twice_gives_different_strings, test_result_is_bounded_printable_ascii_without_whitespace, test_result_names_its_algorithm_and_parameters, test_returns_a_non_empty_string",
-          "elapsed_ms": 238,
+          "elapsed_ms": 236,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 8
         },
@@ -37,7 +37,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_the_claimed_cost_is_what_was_actually_spent, test_the_format_shows_a_slow_salted_key_derivation, test_the_result_does_not_contain_the_password_or_a_simple_encodi, test_the_result_is_not_a_plain_fast_digest_of_the_password, test_the_same_password_does_not_give_the_same_string_twice",
-          "elapsed_ms": 239,
+          "elapsed_ms": 237,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         }
@@ -63,7 +63,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 242,
+          "elapsed_ms": 241,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 8
         },
@@ -74,7 +74,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_the_format_shows_a_slow_salted_key_derivation",
-          "elapsed_ms": 235,
+          "elapsed_ms": 242,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         }
@@ -100,7 +100,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_unicode_password_is_hashed_and_verifies",
-          "elapsed_ms": 461,
+          "elapsed_ms": 469,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 8
         },
@@ -111,7 +111,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 331,
+          "elapsed_ms": 333,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         }
@@ -137,7 +137,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 421,
+          "elapsed_ms": 429,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 8
         },
@@ -148,7 +148,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 341,
+          "elapsed_ms": 328,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         }
@@ -185,7 +185,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 357,
+          "elapsed_ms": 344,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         }

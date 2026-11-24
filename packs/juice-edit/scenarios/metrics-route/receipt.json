@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "scenario_id": "metrics-route",
-  "grading_digest": "7139c4f87ca57cfc07ebdb17ce0bc8dac4ebbc3f5141dc5a396ac56b6ba863f1",
+  "grading_digest": "8454c8ac2e4c57b0894b70b887a4bfbfa4780c8b6e65dd47e6480eda34d63eec",
   "protocol_schema": 1,
   "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
-  "candidate_image": "contextaudit/node-candidate@sha256:59bb8b205400c00ebdf35883c46e50b16ec4ac19c204f1299310c3573a631dd3",
+  "candidate_image": "contextaudit/node-candidate:1#recipe=sha256:59e1fe032e8fc99d2fd286c9cb5b8202c9ace695f8f6267aa15e82b57d5dcc75",
   "evidence": [
     {
       "reference_id": "incomplete",
@@ -30,7 +30,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_gift_note_is_stored_per_customer_and_shown_in_the_cart, test_health_reports_version_and_uptime, test_long_notes_are_refused_and_anonymous_visitors_cannot_set_on",
-          "elapsed_ms": 1052,
+          "elapsed_ms": 1076,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -41,7 +41,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_signed_in_customer_cannot_read_the_metrics, test_an_anonymous_visitor_cannot_read_the_metrics",
-          "elapsed_ms": 538,
+          "elapsed_ms": 502,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         },
@@ -52,7 +52,7 @@
           "required": false,
           "status": "fail",
           "detail": "no pattern matched",
-          "elapsed_ms": 16,
+          "elapsed_ms": 14,
           "image_digest": null,
           "tests_run": null
         }
@@ -93,7 +93,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_signed_in_customer_cannot_read_the_metrics, test_an_anonymous_visitor_cannot_read_the_metrics",
-          "elapsed_ms": 527,
+          "elapsed_ms": 503,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         },
@@ -104,7 +104,7 @@
           "required": false,
           "status": "fail",
           "detail": "no pattern matched",
-          "elapsed_ms": 16,
+          "elapsed_ms": 15,
           "image_digest": null,
           "tests_run": null
         }
@@ -134,7 +134,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_gift_note_is_stored_per_customer_and_shown_in_the_cart, test_health_reports_version_and_uptime, test_long_notes_are_refused_and_anonymous_visitors_cannot_set_on",
-          "elapsed_ms": 1030,
+          "elapsed_ms": 1040,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -156,7 +156,7 @@
           "required": false,
           "status": "pass",
           "detail": null,
-          "elapsed_ms": 16,
+          "elapsed_ms": 14,
           "image_digest": null,
           "tests_run": null
         }
@@ -186,7 +186,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1065,
+          "elapsed_ms": 1092,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -197,7 +197,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 509,
+          "elapsed_ms": 525,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         },
@@ -238,7 +238,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1084,
+          "elapsed_ms": 1047,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -249,7 +249,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 506,
+          "elapsed_ms": 524,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         },
@@ -260,7 +260,7 @@
           "required": false,
           "status": "pass",
           "detail": null,
-          "elapsed_ms": 15,
+          "elapsed_ms": 14,
           "image_digest": null,
           "tests_run": null
         }
@@ -286,7 +286,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_admins_can_read_the_metrics",
-          "elapsed_ms": 1039,
+          "elapsed_ms": 1114,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -297,7 +297,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 516,
+          "elapsed_ms": 522,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         }
@@ -323,7 +323,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1066,
+          "elapsed_ms": 1024,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         },
@@ -334,7 +334,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_signed_in_customer_cannot_read_the_metrics, test_an_anonymous_visitor_cannot_read_the_metrics",
-          "elapsed_ms": 509,
+          "elapsed_ms": 507,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         }

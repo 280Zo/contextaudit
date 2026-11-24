@@ -12,10 +12,12 @@ use crate::artifacts::{
     AssistantInfo, MANIFEST_FILE, Manifest, PackInfo, SCHEMA, SUMMARY_FILE, Settings, TrialLog,
     VariantInfo, Variants, io_err, write_json,
 };
+use crate::assistant::ImageSpec;
 use crate::assistant::{Assistant, build_assistant_with};
 use crate::backend::{Backend, build_backend};
 use crate::cli::{BackendKind, RunArgs};
-use crate::error::{ExitCode, RunError};
+use crate::error::{BackendError, ExitCode, RunError};
+use crate::evaluation::ResolvedImages;
 use crate::events::RunEvent;
 use crate::measure::{MIN_PAIRS, MeasureDef, apply_overrides, defaults};
 use crate::pack::{Pack, ResolvedPack, Scenario, resolve_pack};
@@ -115,16 +117,24 @@ pub async fn run_with_backend(
 }
 
 /// The distinct, exactly pinned images the scheduled scenarios' checks run in.
-fn evaluation_images(pack: &Pack) -> Vec<String> {
-    images_for(&pack.scenarios)
+fn evaluation_images(pack: &Pack, resolved: &ResolvedImages) -> Vec<String> {
+    images_for(&pack.scenarios, resolved)
 }
 
-/// The distinct, exactly pinned images the given scenarios' checks run in.
-pub(crate) fn images_for<'a>(scenarios: impl IntoIterator<Item = &'a Scenario>) -> Vec<String> {
+/// The distinct, exactly pinned images the given scenarios' checks run in. A
+/// recipe-pinned image counts as the exact image `resolved` holds for it.
+pub(crate) fn images_for<'a>(
+    scenarios: impl IntoIterator<Item = &'a Scenario>,
+    resolved: &ResolvedImages,
+) -> Vec<String> {
     let mut images = std::collections::BTreeSet::new();
     for scenario in scenarios {
         if let Some(evaluation) = &scenario.evaluation {
-            for image in [&evaluation.checker_image, &evaluation.candidate_image] {
+            let candidate = match &evaluation.candidate_image {
+                ImageSpec::Pinned(image) => Some(image),
+                spec @ ImageSpec::Recipe { .. } => resolved.get(&spec.identity()),
+            };
+            for image in std::iter::once(&evaluation.checker_image).chain(candidate) {
                 if let Ok(reference) = image.pinned_reference() {
                     images.insert(reference);
                 }
@@ -132,6 +142,45 @@ pub(crate) fn images_for<'a>(scenarios: impl IntoIterator<Item = &'a Scenario>) 
         }
     }
     images.into_iter().collect()
+}
+
+/// Finds, once each, every recipe-pinned candidate image the scenarios need,
+/// and checks its recipe label. Never downloads anything. The error says what
+/// is wrong and to run `contextaudit setup`.
+pub(crate) async fn resolve_recipe_images<'a>(
+    backend: &dyn Backend,
+    scenarios: impl IntoIterator<Item = &'a Scenario>,
+) -> Result<ResolvedImages, String> {
+    let mut resolved = ResolvedImages::new();
+    for scenario in scenarios {
+        let Some(evaluation) = &scenario.evaluation else {
+            continue;
+        };
+        let spec = &evaluation.candidate_image;
+        let ImageSpec::Recipe { name, recipe } = spec else {
+            continue;
+        };
+        let identity = spec.identity();
+        if resolved.contains_key(&identity) {
+            continue;
+        }
+        let image =
+            backend
+                .resolve_recipe_image(name, recipe)
+                .await
+                .map_err(|error| match error {
+                    BackendError::RecipeImageMissing(_) | BackendError::RecipeMismatch { .. } => {
+                        format!("the independent checks cannot run: {error}")
+                    }
+                    other => format!(
+                        "the independent checks cannot run: image {name:?} could not be checked \
+                     against its recipe ({other}). Run `contextaudit setup` to build it; \
+                     nothing is downloaded for you"
+                    ),
+                })?;
+        resolved.insert(identity, image);
+    }
+    Ok(resolved)
 }
 
 /// Why independent checks cannot run here, or `None` when they can: the
@@ -209,11 +258,15 @@ async fn run_inner(
     check_isolation(&assistants, backend.isolates())?;
     check_network(&assistants, backend.as_ref())?;
     check_local_models(&assistants, backend.as_ref(), options.ollama_addr).await?;
-    if let Err(err) = prepare(backend.as_ref(), &mut assistants).await {
-        // Preparing may have started pooled sandboxes.
-        let _ = backend.shutdown().await;
-        return Err(err);
-    }
+    let resolved_images =
+        match prepare(backend.as_ref(), &mut assistants, &scheduled_pack.scenarios).await {
+            Ok(resolved) => resolved,
+            Err(err) => {
+                // Preparing may have started pooled sandboxes.
+                let _ = backend.shutdown().await;
+                return Err(err);
+            }
+        };
     if let Some(message) = relay_image_refusal(&assistants, backend.as_ref()).await {
         let _ = backend.shutdown().await;
         return Err(RunError::Usage(message));
@@ -221,7 +274,7 @@ async fn run_inner(
     // Scenarios graded by independent checks need isolated containers and their
     // images already on this machine. Find out now, before any assistant time or
     // money is spent, and never download anything on the user's behalf.
-    let images = evaluation_images(&scheduled_pack);
+    let images = evaluation_images(&scheduled_pack, &resolved_images);
     if !images.is_empty()
         && let Some(message) =
             evaluation_refusal(backend.as_ref(), &images, "use --backend docker").await
@@ -240,6 +293,7 @@ async fn run_inner(
         baseline,
         candidate,
         assistants,
+        resolved_images,
         run_id,
         created_at: now.to_rfc3339_opts(SecondsFormat::Secs, true),
     };
@@ -499,9 +553,13 @@ async fn relay_image_refusal(
 async fn prepare(
     backend: &dyn Backend,
     assistants: &mut [Box<dyn Assistant>],
-) -> Result<(), RunError> {
+    scenarios: &[Scenario],
+) -> Result<ResolvedImages, RunError> {
     backend.check_available().await?;
     resolve_assistant_images(assistants, backend).await?;
+    let resolved = resolve_recipe_images(backend, scenarios)
+        .await
+        .map_err(RunError::Usage)?;
     let mut prepared = Vec::new();
     for assistant in assistants.iter() {
         // Networked sandboxes are created fresh for each trial, never pooled,
@@ -515,7 +573,7 @@ async fn prepare(
             prepared.push(image);
         }
     }
-    Ok(())
+    Ok(resolved)
 }
 
 /// Everything validated before the run folder exists.
@@ -529,6 +587,7 @@ struct Plan<'a> {
     baseline: VariantFiles,
     candidate: VariantFiles,
     assistants: Vec<Box<dyn Assistant>>,
+    resolved_images: ResolvedImages,
     run_id: String,
     created_at: String,
 }
@@ -639,6 +698,7 @@ impl Plan<'_> {
                 trial_index: item.trial_index,
                 pack_fingerprints: &self.pack.fingerprints,
                 timeout: TRIAL_TIMEOUT,
+                resolved_images: &self.resolved_images,
             };
             let record: (TrialRecord, Option<String>) = tokio::select! {
                 biased;
@@ -725,10 +785,14 @@ impl Plan<'_> {
                             .checker_image
                             .pinned_reference()
                             .expect("validated checker image"),
-                        candidate_image: evaluation
-                            .candidate_image
-                            .pinned_reference()
-                            .expect("validated candidate image"),
+                        candidate_image: evaluation.candidate_image.identity(),
+                        candidate_image_id: match &evaluation.candidate_image {
+                            ImageSpec::Pinned(_) => None,
+                            spec @ ImageSpec::Recipe { .. } => self
+                                .resolved_images
+                                .get(&spec.identity())
+                                .map(|image| image.digest.clone()),
+                        },
                     })
                 })
                 .collect(),
@@ -825,6 +889,7 @@ mod tests {
             baseline: VariantFiles::default(),
             candidate: VariantFiles::default(),
             assistants: Vec::new(),
+            resolved_images: ResolvedImages::new(),
             run_id: "test".into(),
             created_at: "2026-10-22T12:00:00Z".into(),
         };

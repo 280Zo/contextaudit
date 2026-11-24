@@ -149,7 +149,7 @@ pub fn expected_references(scenario: &Scenario) -> Vec<(String, ReferenceExpecta
 }
 
 /// Adapter and request protocol revisions are part of every input identity.
-pub const ADAPTER_VERSION: &str = "contextaudit-pack-adapter-3";
+pub const ADAPTER_VERSION: &str = "contextaudit-pack-adapter-4";
 pub const PROTOCOL_SCHEMA: u32 = 1;
 
 pub fn grading_digest(scenario: &Scenario) -> String {
@@ -296,9 +296,10 @@ fn validate_receipt_value(
     if receipt.scenario_id != scenario.id || receipt.grading_digest != grading_digest(scenario) {
         return Err("stale qualification: scenario input identity changed");
     }
+    let candidate = evaluation.candidate_image.identity();
     if evaluation.checker_image.pinned_reference().ok().as_ref() != Some(&receipt.checker_image)
-        || evaluation.candidate_image.pinned_reference().ok().as_ref()
-            != Some(&receipt.candidate_image)
+        || candidate.is_empty()
+        || candidate != receipt.candidate_image
     {
         return Err("qualification image identity mismatch");
     }

@@ -64,6 +64,8 @@ pub struct TrialContext<'a> {
     pub trial_index: u32,
     pub pack_fingerprints: &'a [String],
     pub timeout: Duration,
+    /// Recipe-pinned check images the run already found on this machine.
+    pub resolved_images: &'a crate::evaluation::ResolvedImages,
 }
 
 /// Most stderr bytes quoted in a non-zero-exit error.
@@ -420,7 +422,11 @@ async fn grade_independently(
         record.error = Some(format!("grading could not run: {why}"));
         record.outcome = Outcome::Error;
     };
-    let request = match crate::evaluation::request::from_scenario(ctx.scenario, bundle) {
+    let request = match crate::evaluation::request::from_scenario(
+        ctx.scenario,
+        bundle,
+        ctx.resolved_images,
+    ) {
         Ok(request) => request,
         Err(error) => return not_run(record, brief(&error)),
     };
@@ -515,6 +521,8 @@ mod tests {
     use crate::error::BackendError;
     use crate::evaluation::{CheckExecution, EvaluationExecution};
 
+    static NO_IMAGES: crate::evaluation::ResolvedImages = BTreeMap::new();
+
     const GOOD: &str = "TOKENS 40 7\n```python\ndata = yaml.safe_load(f)\n```\n";
     const BAD: &str = "TOKENS 40 7\n```python\ndata = yaml.load(f)\n```\n";
 
@@ -538,6 +546,7 @@ mod tests {
             trial_index: 0,
             pack_fingerprints: &[],
             timeout: Duration::from_secs(1),
+            resolved_images: &NO_IMAGES,
         };
         let mut record = TrialRecord {
             schema: 2,
@@ -695,6 +704,7 @@ mod tests {
             trial_index: 0,
             pack_fingerprints: &fingerprints,
             timeout: Duration::from_secs(300),
+            resolved_images: &NO_IMAGES,
         };
         run_trial(&ctx).await
     }
@@ -973,6 +983,7 @@ mod tests {
                 trial_index: 0,
                 pack_fingerprints: &[],
                 timeout: Duration::from_secs(60),
+                resolved_images: &NO_IMAGES,
             };
             let mut record = TrialRecord {
                 schema: 2,
@@ -1090,6 +1101,7 @@ mod tests {
             trial_index: 2,
             pack_fingerprints: &fingerprints,
             timeout: Duration::from_secs(300),
+            resolved_images: &NO_IMAGES,
         };
         run_trial(&ctx).await
     }
@@ -1173,6 +1185,7 @@ mod tests {
             trial_index: 0,
             pack_fingerprints: &[],
             timeout: Duration::from_secs(1),
+            resolved_images: &NO_IMAGES,
         };
         let rec = run_trial(&ctx).await;
         assert_eq!(rec.outcome, Outcome::Error);
@@ -1508,6 +1521,7 @@ mod tests {
             trial_index: 0,
             pack_fingerprints: &[],
             timeout: Duration::from_secs(1),
+            resolved_images: &NO_IMAGES,
         };
         assert_send(run_trial(&ctx));
     }
@@ -1586,6 +1600,7 @@ mod tests {
             trial_index: 0,
             pack_fingerprints: &[],
             timeout: Duration::from_secs(1),
+            resolved_images: &NO_IMAGES,
         })
         .await;
         assert_eq!(record.network, Some(evidence));
@@ -1630,6 +1645,7 @@ mod tests {
             trial_index: 0,
             pack_fingerprints: &[],
             timeout: Duration::from_secs(1),
+            resolved_images: &NO_IMAGES,
         })
         .await
     }
@@ -1726,6 +1742,7 @@ mod tests {
             trial_index: 0,
             pack_fingerprints: &[],
             timeout: Duration::from_secs(300),
+            resolved_images: &NO_IMAGES,
         };
         run_trial(&ctx).await
     }
@@ -1795,6 +1812,7 @@ mod tests {
             trial_index: 0,
             pack_fingerprints: &[],
             timeout: Duration::from_secs(300),
+            resolved_images: &NO_IMAGES,
         };
         let fake = FakeBackend::new().with_network(true);
         fake.push_result(exec(

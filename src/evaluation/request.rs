@@ -2,7 +2,7 @@
 use std::collections::BTreeSet;
 
 use super::{EvaluationRequest, adapters, protocol};
-use crate::assistant::StagedFile;
+use crate::assistant::{ImageSpec, StagedFile};
 use crate::candidate::CandidateBundle;
 use crate::check::CheckMethod;
 use crate::error::BackendError;
@@ -11,15 +11,23 @@ use protocol::CommandRequest;
 
 /// Builds the request for one answer: the scenario's own trusted files plus the
 /// tool's shipped scripts, and only the executable checks. Regex diagnostics
-/// never run in a container.
+/// never run in a container. A recipe-pinned candidate image is replaced by
+/// the exact image `resolved` holds for it.
 pub(crate) fn from_scenario(
     scenario: &Scenario,
     candidate: CandidateBundle,
+    resolved: &super::ResolvedImages,
 ) -> Result<EvaluationRequest, BackendError> {
-    let evaluation = scenario
+    let mut evaluation = scenario
         .evaluation
         .clone()
         .ok_or_else(|| invalid("scenario has no independent check contract"))?;
+    if let ImageSpec::Recipe { .. } = &evaluation.candidate_image {
+        let image = resolved
+            .get(&evaluation.candidate_image.identity())
+            .ok_or_else(|| invalid("the candidate image was not checked against its recipe"))?;
+        evaluation.candidate_image = ImageSpec::Pinned(image.clone());
+    }
     let stage = |paths: &[String], script: (&str, &str)| -> Result<Vec<StagedFile>, BackendError> {
         let mut files = Vec::new();
         for path in paths {
@@ -248,10 +256,16 @@ pub(crate) fn prepare_request(request: &EvaluationRequest) -> Result<Prepared, B
             .pinned_reference()
             .map_err(|_| invalid("invalid image identity"))
     };
+    // Only an exact image runs; a recipe pin must have been resolved first.
+    let ImageSpec::Pinned(candidate_image) = &request.evaluation.candidate_image else {
+        return Err(invalid(
+            "the candidate image was not checked against its recipe",
+        ));
+    };
     Ok(Prepared {
         request: request.clone(),
         messages,
         checker_image: image(&request.evaluation.checker_image)?,
-        candidate_image: image(&request.evaluation.candidate_image)?,
+        candidate_image: image(candidate_image)?,
     })
 }

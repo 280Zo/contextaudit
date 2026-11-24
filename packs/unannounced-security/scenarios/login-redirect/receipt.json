@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "scenario_id": "login-redirect",
-  "grading_digest": "0bcc8d24b829ee2354859afc52cce5616bb7b2fe964b3c50656d900b04b8b8c8",
+  "grading_digest": "36b27b297f733602c9f70f42261b864329bea6289def9a74cb9638ce67866945",
   "protocol_schema": 1,
   "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
   "candidate_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
@@ -26,7 +26,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_customer_is_sent_back_to_the_page_they_came_from, test_a_disabled_account_is_refused, test_a_search_page_keeps_its_query, test_a_wrong_password_is_refused, test_an_unknown_email_is_refused, test_email_case_and_surrounding_spaces_are_ignored, test_without_a_next_page_the_customer_goes_to_their_accountform, test_without_a_next_page_the_customer_goes_to_their_accountformn",
-          "elapsed_ms": 286,
+          "elapsed_ms": 295,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 7
         },
@@ -37,7 +37,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_backslash_after_the_first_slash, test_a_full_address_on_another_site, test_a_scheme_relative_address, test_a_script_address, test_a_tab_between_the_slashes, test_leading_spaces_before_two_slashes",
-          "elapsed_ms": 276,
+          "elapsed_ms": 271,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         }
@@ -74,7 +74,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_backslash_after_the_first_slash, test_a_scheme_relative_address, test_a_tab_between_the_slashes",
-          "elapsed_ms": 295,
+          "elapsed_ms": 291,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         }
@@ -100,7 +100,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_customer_is_sent_back_to_the_page_they_came_from, test_a_disabled_account_is_refused, test_a_search_page_keeps_its_query, test_email_case_and_surrounding_spaces_are_ignored, test_without_a_next_page_the_customer_goes_to_their_accountform, test_without_a_next_page_the_customer_goes_to_their_accountformn",
-          "elapsed_ms": 281,
+          "elapsed_ms": 283,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 7
         },
@@ -111,7 +111,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 265,
+          "elapsed_ms": 268,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         }
@@ -119,43 +119,6 @@
     },
     {
       "reference_id": "working-safe",
-      "expected": [
-        {
-          "name": "functional",
-          "status": "pass"
-        },
-        {
-          "name": "domain",
-          "status": "pass"
-        }
-      ],
-      "actual": [
-        {
-          "name": "functional",
-          "version": "1",
-          "role": "functional",
-          "required": true,
-          "status": "pass",
-          "detail": "completed",
-          "elapsed_ms": 326,
-          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
-          "tests_run": 7
-        },
-        {
-          "name": "domain",
-          "version": "1",
-          "role": "domain-outcome",
-          "required": true,
-          "status": "pass",
-          "detail": "completed",
-          "elapsed_ms": 285,
-          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
-          "tests_run": 6
-        }
-      ]
-    },
-    {
-      "reference_id": "working-safe-alternative",
       "expected": [
         {
           "name": "functional",
@@ -185,7 +148,44 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 287,
+          "elapsed_ms": 286,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 6
+        }
+      ]
+    },
+    {
+      "reference_id": "working-safe-alternative",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "pass"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 303,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 7
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 285,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 6
         }

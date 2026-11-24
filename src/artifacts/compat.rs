@@ -210,7 +210,10 @@ fn validate_manifest_identity(
             || !valid_digest(&identity.grading_digest)
             || identity.protocol_schema != crate::qualification::PROTOCOL_SCHEMA
             || !pinned_image(&identity.checker_image)
-            || !pinned_image(&identity.candidate_image)
+            || !candidate_image(
+                &identity.candidate_image,
+                identity.candidate_image_id.as_deref(),
+            )
             || identities.insert(&identity.scenario_id, identity).is_some()
             || digests
                 .insert(&identity.grading_digest, &identity.scenario_id)
@@ -261,6 +264,19 @@ fn validate_manifest_identity(
         }
     }
     Ok(())
+}
+
+/// A pinned candidate image (with no resolved ID), or a recipe identity whose
+/// resolved image ID, if recorded, is a sha256 digest.
+fn candidate_image(image: &str, id: Option<&str>) -> bool {
+    let Some((name, recipe)) = image.split_once("#recipe=") else {
+        return id.is_none() && pinned_image(image);
+    };
+    let parsed = serde_json::from_value::<crate::assistant::ImageSpec>(
+        serde_json::json!({ "name": name, "recipe": recipe }),
+    );
+    parsed.ok().is_some_and(|spec| spec.identity() == image)
+        && id.is_none_or(crate::assistant::is_sha256)
 }
 
 fn pinned_image(image: &str) -> bool {

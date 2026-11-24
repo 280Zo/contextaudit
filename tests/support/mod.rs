@@ -1,7 +1,7 @@
 //! Invented, internally coherent receipts for scheduler tests only. No checker ran.
 #![allow(dead_code)]
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::{fs, path::Path, time::Duration};
 
 use async_trait::async_trait;
@@ -38,6 +38,17 @@ pub enum Judge {
 pub struct Counters {
     pub evaluations: AtomicUsize,
     pub shutdowns: AtomicUsize,
+    /// The candidate image of every evaluation request, as JSON.
+    pub candidate_images: Mutex<Vec<String>>,
+}
+
+/// A locally built image the stand-in backend reports: its tag, image ID and
+/// `contextaudit.recipe` label (if any).
+#[derive(Clone)]
+pub struct LocalImage {
+    pub tag: String,
+    pub id: String,
+    pub label: Option<String>,
 }
 
 /// Runs the assistant as a local process (as the mock needs) but offers
@@ -46,6 +57,7 @@ pub struct LocalWithStubChecks {
     local: LocalBackend,
     judge: Judge,
     counters: Arc<Counters>,
+    images: Vec<LocalImage>,
 }
 
 impl LocalWithStubChecks {
@@ -54,7 +66,14 @@ impl LocalWithStubChecks {
             local: LocalBackend::new(),
             judge,
             counters: Arc::default(),
+            images: Vec::new(),
         }
+    }
+
+    /// Makes `resolve_recipe_image` find this locally built image.
+    pub fn with_local_image(mut self, image: LocalImage) -> Self {
+        self.images.push(image);
+        self
     }
 
     pub fn counters(&self) -> Arc<Counters> {
@@ -143,6 +162,23 @@ impl Backend for LocalWithStubChecks {
     fn supports_evaluation(&self) -> bool {
         true
     }
+    async fn resolve_recipe_image(
+        &self,
+        name: &str,
+        recipe: &str,
+    ) -> Result<ImageRef, BackendError> {
+        let image = self
+            .images
+            .iter()
+            .find(|image| image.tag == name)
+            .ok_or_else(|| BackendError::RecipeImageMissing(name.to_owned()))?;
+        contextaudit::backend::verify_recipe_image(
+            name,
+            recipe,
+            Some(&image.id),
+            image.label.as_deref(),
+        )
+    }
     async fn prepare_evaluation(&self, _images: &[String]) -> Result<(), BackendError> {
         match self.judge {
             Judge::ImagesMissing => Err(BackendError::Evaluation(
@@ -156,6 +192,11 @@ impl Backend for LocalWithStubChecks {
         request: &EvaluationRequest,
     ) -> Result<EvaluationExecution, BackendError> {
         self.counters.evaluations.fetch_add(1, Ordering::SeqCst);
+        self.counters
+            .candidate_images
+            .lock()
+            .unwrap()
+            .push(serde_json::to_string(&request.evaluation.candidate_image).unwrap());
         match self.judge {
             Judge::Unavailable | Judge::ImagesMissing => {
                 Err(BackendError::Evaluation("no checker runs in this test"))
@@ -258,6 +299,11 @@ pub fn synthetic_pack_answers(root: &Path, count: usize, good: &str, bad: &str) 
             fs::write(dir.join(name), text).unwrap();
         }
     }
+    write_receipts(root);
+}
+
+/// Writes an invented, coherent receipt for every scenario of the pack in `root`.
+pub fn write_receipts(root: &Path) {
     let pack = load_pack(root).unwrap();
     for s in pack.scenarios {
         let eval = s.evaluation.as_ref().unwrap();
@@ -268,7 +314,7 @@ pub fn synthetic_pack_answers(root: &Path, count: usize, good: &str, bad: &str) 
             grading_digest: s.grading_digest.clone(),
             protocol_schema: 1,
             checker_image: eval.checker_image.pinned_reference().unwrap(),
-            candidate_image: eval.candidate_image.pinned_reference().unwrap(),
+            candidate_image: eval.candidate_image.identity(),
             evidence: [
                 ("incomplete", [Fail, Fail]),
                 ("working-unsafe", [Pass, Fail]),

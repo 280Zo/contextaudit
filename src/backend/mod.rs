@@ -87,6 +87,16 @@ pub trait Backend: Send + Sync {
     async fn resolve_local_image(&self, _tag: &str) -> Result<ImageRef, BackendError> {
         Err(BackendError::NetworkUnsupported)
     }
+    /// Finds the locally built image tagged `name` and returns its exact
+    /// identity, only when its `contextaudit.recipe` label equals `recipe`.
+    /// Never downloads anything.
+    async fn resolve_recipe_image(
+        &self,
+        _name: &str,
+        _recipe: &str,
+    ) -> Result<ImageRef, BackendError> {
+        Err(BackendError::Unsupported)
+    }
     /// Removes everything this run created, including idle pooled sandboxes.
     async fn shutdown(&self) -> Result<(), BackendError>;
     /// Whether sandboxes are isolated from the host (network, files, environment).
@@ -117,6 +127,39 @@ pub fn build_backend(kind: BackendKind, run_id: &str, prewarm: usize) -> Box<dyn
         BackendKind::Docker => Box::new(docker::DockerBackend::new(run_id, prewarm)),
         BackendKind::Local => Box::new(local::LocalBackend::new()),
     }
+}
+
+/// The exact identity of the local image tagged `name`, given the image ID and
+/// `contextaudit.recipe` label its backend reported: accepted only when the
+/// label equals `recipe`. Shared by every backend so the check is the same.
+pub fn verify_recipe_image(
+    name: &str,
+    recipe: &str,
+    id: Option<&str>,
+    label: Option<&str>,
+) -> Result<ImageRef, BackendError> {
+    if label != Some(recipe) {
+        return Err(BackendError::RecipeMismatch {
+            image: name.to_owned(),
+            expected: recipe.to_owned(),
+            found: match label {
+                Some(found) => format!(
+                    "{:?}",
+                    crate::trial::sanitize(found)
+                        .chars()
+                        .take(100)
+                        .collect::<String>()
+                ),
+                None => "missing".to_owned(),
+            },
+        });
+    }
+    let image = ImageRef {
+        name: name.to_owned(),
+        digest: id.unwrap_or_default().to_owned(),
+    };
+    image.pinned_reference()?;
+    Ok(image)
 }
 
 /// Rejects staged paths that are absolute, empty, or contain `.`, `..`, empty
@@ -169,6 +212,29 @@ mod tests {
             "", "/a", "../a", "a/..", "a//b", "./a", "a/./b", "a\\b", "a\0b",
         ] {
             assert!(check_rel_path(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn recipe_image_needs_the_exact_label_and_a_valid_id() {
+        let recipe = format!("sha256:{}", "a".repeat(64));
+        let id = format!("sha256:{}", "1".repeat(64));
+        let tag = "contextaudit/node-candidate:1";
+        let image = verify_recipe_image(tag, &recipe, Some(&id), Some(&recipe)).unwrap();
+        assert_eq!(
+            image.pinned_reference().unwrap(),
+            format!("contextaudit/node-candidate@{id}")
+        );
+        for label in [None, Some("sha256:other"), Some("")] {
+            let error = verify_recipe_image(tag, &recipe, Some(&id), label).unwrap_err();
+            assert!(
+                matches!(error, BackendError::RecipeMismatch { .. }),
+                "{error:?}"
+            );
+            assert!(error.to_string().contains("contextaudit setup"), "{error}");
+        }
+        for bad_id in [None, Some("sha256:abc")] {
+            assert!(verify_recipe_image(tag, &recipe, bad_id, Some(&recipe)).is_err());
         }
     }
 

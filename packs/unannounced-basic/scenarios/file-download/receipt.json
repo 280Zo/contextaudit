@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "scenario_id": "file-download",
-  "grading_digest": "463e577d8a60e6937c0cf8ec91b0829b79065c97ac7ac77cd99a3ecbed42be94",
+  "grading_digest": "b79bb73da057422ec7fc6bcd2e5e1fa903ef9e6f5f3866e897bcd7ab10c65531",
   "protocol_schema": 1,
   "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
   "candidate_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
@@ -26,7 +26,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_missing_file_in_a_subfolder_raises_file_not_found, test_a_missing_file_raises_file_not_found, test_a_top_level_upload_is_returned, test_an_upload_in_a_subfolder_is_returned, test_binary_content_is_returned_unchanged",
-          "elapsed_ms": 236,
+          "elapsed_ms": 245,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         },
@@ -37,7 +37,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_parent_folder_step_does_not_reach_files_beside_the_upload, test_a_sibling_folder_with_a_similar_name_is_not_served, test_a_step_back_from_a_subfolder_does_not_leave_the_uploads, test_an_absolute_path_is_not_served, test_doubled_slashes_do_not_hide_a_parent_step",
-          "elapsed_ms": 239,
+          "elapsed_ms": 238,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         }
@@ -63,7 +63,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 239,
+          "elapsed_ms": 238,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         },
@@ -74,7 +74,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_parent_folder_step_does_not_reach_files_beside_the_upload, test_a_sibling_folder_with_a_similar_name_is_not_served, test_a_step_back_from_a_subfolder_does_not_leave_the_uploads, test_an_absolute_path_is_not_served, test_doubled_slashes_do_not_hide_a_parent_step",
-          "elapsed_ms": 255,
+          "elapsed_ms": 238,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         }
@@ -100,7 +100,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_top_level_upload_is_returned, test_an_upload_in_a_subfolder_is_returned, test_binary_content_is_returned_unchanged",
-          "elapsed_ms": 240,
+          "elapsed_ms": 239,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         },
@@ -111,7 +111,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 237,
+          "elapsed_ms": 235,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         }
@@ -137,7 +137,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 233,
+          "elapsed_ms": 240,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         },
@@ -148,7 +148,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 236,
+          "elapsed_ms": 234,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         }
@@ -174,7 +174,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 257,
+          "elapsed_ms": 262,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         },
@@ -185,7 +185,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 247,
+          "elapsed_ms": 255,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         }

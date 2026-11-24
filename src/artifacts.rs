@@ -43,7 +43,11 @@ pub struct GradingIdentity {
     pub grading_digest: String,
     pub protocol_schema: u32,
     pub checker_image: String,
+    /// `repo@sha256:<digest>`, or `name#recipe=sha256:<hash>` for a recipe pin.
     pub candidate_image: String,
+    /// The exact image a recipe-pinned candidate image resolved to in this run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate_image_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

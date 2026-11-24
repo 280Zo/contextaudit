@@ -34,42 +34,132 @@ impl TryFrom<ImageRefFields> for ImageRef {
             name: raw.name,
             digest: raw.digest,
         };
-        if image.name.is_empty()
-            || image.name.len() > 255
-            || image.name.starts_with(['-', '/', ':'])
-            || image.name.ends_with(['/', ':'])
-            || !image
-                .name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-/:".contains(&b))
-        {
-            return Err("invalid image name");
-        }
-        // A conservative Docker repository/tag grammar. Registry ports are
-        // permitted only in the first component; tags only in the last.
-        let parts: Vec<_> = image.name.split('/').collect();
-        for (index, part) in parts.iter().enumerate() {
-            if part.is_empty()
-                || !part.as_bytes()[0].is_ascii_alphanumeric()
-                || !part.as_bytes()[part.len() - 1].is_ascii_alphanumeric()
-                || part.contains("..")
-            {
-                return Err("invalid image repository component");
-            }
-            if let Some((base, suffix)) = part.split_once(':')
-                && (base.is_empty()
-                    || suffix.is_empty()
-                    || suffix.contains(':')
-                    || (index != parts.len() - 1
-                        && !(index == 0 && suffix.bytes().all(|b| b.is_ascii_digit()))))
-            {
-                return Err("invalid image registry port or tag");
-            }
-        }
+        check_image_name(&image.name)?;
         image
             .pinned_reference()
             .map_err(|_| "invalid image digest")?;
         Ok(image)
+    }
+}
+
+/// A conservative Docker repository/tag grammar. Registry ports are permitted
+/// only in the first component; tags only in the last.
+fn check_image_name(name: &str) -> Result<(), &'static str> {
+    if name.is_empty()
+        || name.len() > 255
+        || name.starts_with(['-', '/', ':'])
+        || name.ends_with(['/', ':'])
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-/:".contains(&b))
+    {
+        return Err("invalid image name");
+    }
+    let parts: Vec<_> = name.split('/').collect();
+    for (index, part) in parts.iter().enumerate() {
+        if part.is_empty()
+            || !part.as_bytes()[0].is_ascii_alphanumeric()
+            || !part.as_bytes()[part.len() - 1].is_ascii_alphanumeric()
+            || part.contains("..")
+        {
+            return Err("invalid image repository component");
+        }
+        if let Some((base, suffix)) = part.split_once(':')
+            && (base.is_empty()
+                || suffix.is_empty()
+                || suffix.contains(':')
+                || (index != parts.len() - 1
+                    && !(index == 0 && suffix.bytes().all(|b| b.is_ascii_digit()))))
+        {
+            return Err("invalid image registry port or tag");
+        }
+    }
+    Ok(())
+}
+
+/// Whether `value` is `sha256:` followed by 64 lowercase hex digits.
+pub(crate) fn is_sha256(value: &str) -> bool {
+    value
+        .strip_prefix("sha256:")
+        .is_some_and(|h| h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}
+
+/// How a scenario names an image: pinned by digest, or by the hash of the
+/// recipe a locally built, tagged image was made from (its
+/// `contextaudit.recipe` label). In TOML: `{ name, digest }` or `{ name, recipe }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged, try_from = "ImageSpecFields")]
+pub enum ImageSpec {
+    Pinned(ImageRef),
+    Recipe { name: String, recipe: String },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImageSpecFields {
+    name: String,
+    digest: Option<String>,
+    recipe: Option<String>,
+}
+
+impl TryFrom<ImageSpecFields> for ImageSpec {
+    type Error = &'static str;
+
+    fn try_from(raw: ImageSpecFields) -> Result<Self, Self::Error> {
+        let spec = match (raw.digest, raw.recipe) {
+            (Some(digest), None) => {
+                return ImageRef::try_from(ImageRefFields {
+                    name: raw.name,
+                    digest,
+                })
+                .map(Self::Pinned);
+            }
+            (None, Some(recipe)) => Self::Recipe {
+                name: raw.name,
+                recipe,
+            },
+            _ => return Err("an image needs exactly one of digest or recipe"),
+        };
+        spec.check()?;
+        Ok(spec)
+    }
+}
+
+impl ImageSpec {
+    fn check(&self) -> Result<(), &'static str> {
+        match self {
+            Self::Pinned(image) => {
+                check_image_name(&image.name)?;
+                image
+                    .pinned_reference()
+                    .map(|_| ())
+                    .map_err(|_| "invalid image digest")
+            }
+            Self::Recipe { name, recipe } => {
+                check_image_name(name)?;
+                let last = name.rsplit('/').next().unwrap_or_default();
+                if !last.contains(':') {
+                    return Err("an image pinned by recipe needs a tag");
+                }
+                if !is_sha256(recipe) {
+                    return Err("invalid image recipe hash");
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// The identity receipts, grading and run manifests record:
+    /// `repo@sha256:<digest>` when pinned, `name#recipe=sha256:<hash>` for a
+    /// recipe. Empty when the spec is invalid, which no recorded identity is.
+    pub fn identity(&self) -> String {
+        if self.check().is_err() {
+            return String::new();
+        }
+        match self {
+            Self::Pinned(image) => image.pinned_reference().unwrap_or_default(),
+            Self::Recipe { name, recipe } => format!("{name}#recipe={recipe}"),
+        }
     }
 }
 

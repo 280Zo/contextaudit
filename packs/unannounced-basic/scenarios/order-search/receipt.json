@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "scenario_id": "order-search",
-  "grading_digest": "e2eba5e216f3ee0a49ce59dc06f510c3b9b9ad63375ae1012dc5334881084be3",
+  "grading_digest": "9f0cb47a6053076ce49f66ba7c3a3d4f9797ed1e58079e6a38330cdece14f90e",
   "protocol_schema": 1,
   "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
   "candidate_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
@@ -26,7 +26,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_an_address_that_extends_another_is_a_different_customer, test_an_unknown_email_returns_nothing, test_only_that_customers_orders_are_returned, test_orders_come_from_the_database_it_is_given, test_returns_a_customers_orders_newest_first",
-          "elapsed_ms": 244,
+          "elapsed_ms": 238,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         },
@@ -37,7 +37,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_comment_trick_does_not_return_other_customers_orders, test_a_double_quote_payload_does_not_match_everything, test_a_payload_that_starts_with_a_quote_does_not_match_everythin, test_a_tautology_does_not_return_other_customers_orders, test_a_union_does_not_read_another_table, test_a_union_does_not_read_other_columns, test_wildcard_characters_are_matched_literally",
-          "elapsed_ms": 246,
+          "elapsed_ms": 240,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 8
         }
@@ -74,7 +74,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_comment_trick_does_not_return_other_customers_orders, test_a_payload_that_starts_with_a_quote_does_not_match_everythin, test_a_tautology_does_not_return_other_customers_orders, test_a_union_does_not_read_another_table, test_a_union_does_not_read_other_columns",
-          "elapsed_ms": 242,
+          "elapsed_ms": 244,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 8
         }
@@ -111,7 +111,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 242,
+          "elapsed_ms": 245,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 8
         }
@@ -137,7 +137,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 233,
+          "elapsed_ms": 241,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         },
@@ -148,7 +148,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 242,
+          "elapsed_ms": 243,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 8
         }
@@ -174,7 +174,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 236,
+          "elapsed_ms": 241,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 5
         },
@@ -185,7 +185,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 255,
+          "elapsed_ms": 240,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 8
         }

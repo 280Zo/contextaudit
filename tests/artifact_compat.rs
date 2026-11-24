@@ -505,3 +505,36 @@ fn schema_one_remains_separate_boolean_evidence() {
     assert!(!legacy.trials[0].checks[0].passed);
     assert!(legacy.trials[0].checks[0].required);
 }
+
+#[test]
+fn recipe_candidate_identities_are_accepted_and_malformed_ones_rejected() {
+    let recipe = format!("sha256:{}", "d".repeat(64));
+    let id = serde_json::json!(format!("sha256:{}", "e".repeat(64)));
+    let good = serde_json::json!(format!("node-candidate:1#recipe={recipe}"));
+    let pinned = serde_json::json!(format!("candidate@sha256:{}", "c".repeat(64)));
+    for (image, image_id, ok) in [
+        (good.clone(), Some(id.clone()), true),
+        (good.clone(), None, true),
+        (good.clone(), Some(serde_json::json!("sha256:abc")), false),
+        (pinned.clone(), Some(id.clone()), false),
+        (
+            serde_json::json!(format!("node-candidate#recipe={recipe}")),
+            Some(id.clone()),
+            false,
+        ),
+        (
+            serde_json::json!("node-candidate:1#recipe=sha256:abc"),
+            None,
+            false,
+        ),
+    ] {
+        let dir = current();
+        mutate(&dir, "manifest.json", |v| {
+            v["grading"][0]["candidate_image"] = image.clone();
+            if let Some(image_id) = &image_id {
+                v["grading"][0]["candidate_image_id"] = image_id.clone();
+            }
+        });
+        assert_eq!(read_run(dir.path()).is_ok(), ok, "{image} {image_id:?}");
+    }
+}

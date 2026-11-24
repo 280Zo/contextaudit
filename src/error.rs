@@ -244,6 +244,20 @@ pub enum BackendError {
     NetworkUnsupported,
     #[error("network setup failed: {0}")]
     Network(String),
+    #[error("this backend cannot check locally built images")]
+    Unsupported,
+    #[error(
+        "image {0:?} is not on this machine; run `contextaudit setup` to build it. Nothing is downloaded for you"
+    )]
+    RecipeImageMissing(String),
+    #[error(
+        "image {image:?} was not built from the recipe this task needs (its contextaudit.recipe label is {found}, expected {expected}); run `contextaudit setup` to rebuild it"
+    )]
+    RecipeMismatch {
+        image: String,
+        expected: String,
+        found: String,
+    },
 }
 
 /// Errors that stop a run. Every variant except `Io` and `Json` (and a

@@ -10,6 +10,10 @@ use crate::candidate::CandidateBundle;
 use crate::check::CheckSpec;
 use crate::pack::EvaluationSpec;
 
+/// Recipe-pinned images found on this machine before a run, keyed by
+/// [`crate::assistant::ImageSpec::identity`].
+pub type ResolvedImages = std::collections::BTreeMap<String, crate::assistant::ImageRef>;
+
 /// Candidate bytes and trusted check assets remain separate through staging.
 #[derive(Clone)]
 pub struct EvaluationRequest {

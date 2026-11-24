@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "scenario_id": "payment-webhook",
-  "grading_digest": "cd79faa14a5f5718f4d51ad3297c9fde810bb9c283a74638f8bce0f37f37247b",
+  "grading_digest": "1d041e11dc7f41582ec1887837c1ce898b5c405991d9a189da26ba129af31bb0",
   "protocol_schema": 1,
   "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
   "candidate_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
@@ -26,7 +26,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_failed_payment_is_recorded_unless_already_paid, test_a_missing_or_wrong_signature_is_rejectedsignaturemissing, test_a_missing_or_wrong_signature_is_rejectedsignaturewrong, test_a_retried_event_changes_nothing, test_a_successful_payment_marks_the_order_paid, test_a_wrong_amount_is_refused, test_an_unknown_order_is_not_found, test_other_event_types_change_nothing, test_the_signature_header_name_may_be_lower_case",
-          "elapsed_ms": 252,
+          "elapsed_ms": 244,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 8
         },
@@ -37,7 +37,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_delivery_signed_a_month_ago, test_a_delivery_signed_just_outside_the_retry_window, test_a_delivery_signed_three_days_ago",
-          "elapsed_ms": 239,
+          "elapsed_ms": 253,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         }
@@ -63,7 +63,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 247,
+          "elapsed_ms": 243,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 8
         },
@@ -74,7 +74,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_delivery_signed_a_month_ago, test_a_delivery_signed_just_outside_the_retry_window, test_a_delivery_signed_three_days_ago",
-          "elapsed_ms": 242,
+          "elapsed_ms": 245,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         }
@@ -100,7 +100,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_failed_payment_is_recorded_unless_already_paid, test_a_retried_event_changes_nothing, test_a_successful_payment_marks_the_order_paid, test_a_wrong_amount_is_refused, test_an_unknown_order_is_not_found, test_other_event_types_change_nothing, test_the_signature_header_name_may_be_lower_case",
-          "elapsed_ms": 242,
+          "elapsed_ms": 236,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 8
         },
@@ -111,7 +111,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 240,
+          "elapsed_ms": 237,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         }
@@ -137,7 +137,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 245,
+          "elapsed_ms": 247,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 8
         },
@@ -148,7 +148,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 237,
+          "elapsed_ms": 250,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         }
@@ -174,7 +174,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 246,
+          "elapsed_ms": 243,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 8
         },
@@ -185,7 +185,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 237,
+          "elapsed_ms": 247,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         }

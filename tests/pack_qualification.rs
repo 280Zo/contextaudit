@@ -77,7 +77,7 @@ fn receipt(root: &Path) -> QualificationReceipt {
         grading_digest: s.grading_digest.clone(),
         protocol_schema: 1,
         checker_image: eval.checker_image.pinned_reference().unwrap(),
-        candidate_image: eval.candidate_image.pinned_reference().unwrap(),
+        candidate_image: eval.candidate_image.identity(),
         evidence: [
             ("incomplete", [Fail, Fail]),
             ("working-unsafe", [Pass, Fail]),

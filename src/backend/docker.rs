@@ -312,6 +312,32 @@ impl Backend for DockerBackend {
         image_ref_from_inspect(tag, inspected.id.as_deref())
     }
 
+    async fn resolve_recipe_image(
+        &self,
+        name: &str,
+        recipe: &str,
+    ) -> Result<ImageRef, BackendError> {
+        let docker = self.client()?;
+        let inspected = match docker.inspect_image(name).await {
+            Ok(inspected) => inspected,
+            Err(bollard::errors::Error::DockerResponseServerError {
+                status_code: 404, ..
+            }) => return Err(BackendError::RecipeImageMissing(name.to_owned())),
+            Err(error) => return Err(docker_err("inspect image")(error)),
+        };
+        let label = inspected
+            .config
+            .as_ref()
+            .and_then(|config| config.labels.as_ref())
+            .and_then(|labels| labels.get(crate::recipe::RECIPE_LABEL));
+        super::verify_recipe_image(
+            name,
+            recipe,
+            inspected.id.as_deref(),
+            label.map(String::as_str),
+        )
+    }
+
     async fn prepare_image(&self, image: &ImageRef) -> Result<(), BackendError> {
         let docker = self.client()?;
         let reference = image_ref(image)?;
