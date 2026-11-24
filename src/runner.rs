@@ -152,6 +152,11 @@ pub(crate) async fn resolve_recipe_images<'a>(
     scenarios: impl IntoIterator<Item = &'a Scenario>,
 ) -> Result<ResolvedImages, String> {
     let mut resolved = ResolvedImages::new();
+    // A backend that cannot run checks gets the "use --backend docker"
+    // refusal from `evaluation_refusal`; setup would not help it.
+    if !backend.supports_evaluation() {
+        return Ok(resolved);
+    }
     for scenario in scenarios {
         let Some(evaluation) = &scenario.evaluation else {
             continue;

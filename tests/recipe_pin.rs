@@ -242,6 +242,20 @@ async fn missing_image_refuses_and_names_setup() {
     assert!(message.contains("contextaudit setup"), "{message}");
 }
 
+#[tokio::test]
+async fn a_backend_without_checks_is_told_to_use_docker_not_setup() {
+    let (_dir, args) = run_setup();
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let error =
+        contextaudit::runner::run_with(&args, tx, CancellationToken::new(), &RunOptions::default())
+            .await
+            .unwrap_err();
+    let message = error.to_string();
+    assert!(matches!(error, RunError::Usage(_)), "{error:?}");
+    assert!(message.contains("use --backend docker"), "{message}");
+    assert!(!message.contains("contextaudit setup"), "{message}");
+}
+
 #[test]
 fn shipped_node_tasks_pin_the_current_recipe() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("packs");
