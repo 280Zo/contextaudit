@@ -79,7 +79,10 @@ fn version_flag() {
         .arg("--version")
         .assert()
         .success()
-        .stdout(contains("contextaudit 0.1.0"));
+        .stdout(contains(concat!(
+            "contextaudit ",
+            env!("CARGO_PKG_VERSION")
+        )));
 }
 
 #[test]

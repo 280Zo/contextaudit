@@ -14,15 +14,25 @@ Measures the real value of your context files, in isolation, with the assistants
 
 contextaudit checks whether an AI coding-assistant context file such as AGENTS.md or CLAUDE.md actually helps. It runs the same tasks three ways: with no context file, with the file you have now, and with a new version you want to try. Each trial runs in its own isolated container, and the tool compares pass rate, tokens, cost and time across the three runs so you can see what the new file changes.
 
-This is an alpha (0.1.0). The runner, plain terminal output and the Claude Code and OpenCode adapters work today. Only Claude Code has been used for a real measurement so far. The dashboard is still being built.
+This is an alpha (0.1.x). The runner, plain terminal output and the Claude Code and OpenCode adapters work today. Only Claude Code has been used for a real measurement so far. The dashboard is still being built.
 
 ## Install
 
-You need a Rust toolchain, `git`, and Docker running on Linux x86-64.
+You need `git` and Docker. Prebuilt binaries cover Linux x86-64 and macOS on Apple silicon. Pick one:
 
 ```sh
+npm install -g contextaudit
+brew install 280Zo/tap/contextaudit
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/280Zo/contextaudit/releases/latest/download/contextaudit-installer.sh | sh
 cargo install contextaudit
 ```
+
+`cargo install` builds from source and needs a Rust toolchain. Release archives with checksums are on the [releases page](https://github.com/280Zo/contextaudit/releases).
+
+**macOS** builds but has not yet been tested with a real run. Two differences from Linux:
+
+- Docker Desktop must expose `/var/run/docker.sock` (its default). If it doesn't, set `DOCKER_HOST=unix://$HOME/.docker/run/docker.sock`.
+- Claude Code keeps its login in the macOS Keychain, which contextaudit can't read. Set `ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` to a token from `claude setup-token`.
 
 To install from a clone of this repository instead:
 
