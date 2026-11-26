@@ -13,12 +13,23 @@ installers = ["shell", "npm", "homebrew"]
 targets = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"]
 # A GitHub repo to push Homebrew formulas to
 tap = "280Zo/homebrew-tap"
-# Publish jobs to run in CI (secrets: NPM_TOKEN, HOMEBREW_TAP_TOKEN)
-publish-jobs = ["homebrew", "npm"]
+# npm rejects the unscoped name as too close to `context-audit`
+npm-scope = "@280zo"
+# Publish jobs to run in CI. npm uses our own job (.github/workflows/publish-npm.yml)
+# for trusted publishing; secrets: NPM_TOKEN (fallback), HOMEBREW_TAP_TOKEN
+publish-jobs = ["homebrew", "./publish-npm"]
 # Path that installers should place binaries in
 install-path = "CARGO_HOME"
 # Whether to install an updater program
 install-updater = false
+# release.yml is hand-fixed after `dist generate`: dist 0.34.0 writes
+# `uses: $/.github/workflows/publish-npm.yml` instead of `./`. Re-apply that
+# fix after every `dist generate` until dist fixes it.
+allow-dirty = ["ci"]
+
+# The custom npm job needs an OIDC token for trusted publishing
+[dist.github-custom-job-permissions]
+"publish-npm" = { contents = "read", id-token = "write" }
 
 # GitHub Actions pinned by commit (resolved from these tags on 2026-11-26)
 [dist.github-action-commits]

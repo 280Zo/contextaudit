@@ -21,7 +21,7 @@ This is an alpha (0.1.x). The runner, plain terminal output and the Claude Code 
 You need `git` and Docker. Prebuilt binaries cover Linux x86-64 and macOS on Apple silicon. Pick one:
 
 ```sh
-npm install -g contextaudit
+npm install -g @280zo/contextaudit
 brew install 280Zo/tap/contextaudit
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/280Zo/contextaudit/releases/latest/download/contextaudit-installer.sh | sh
 cargo install contextaudit

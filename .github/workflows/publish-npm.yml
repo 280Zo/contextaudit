@@ -1,0 +1,45 @@
+# npm publish job called by release.yml (dist publish-jobs = "./publish-npm").
+# Replaces dist's built-in npm job so publishing can use npm trusted
+# publishing (OIDC) instead of a long-lived token. npm tries OIDC first and
+# falls back to NPM_TOKEN, which is still needed until the package exists on
+# npm and its trusted publisher (workflow release.yml) is configured.
+# Remove this file once dist ships npm trusted publishing
+# (axodotdev/cargo-dist#2434).
+name: Publish npm
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish-npm:
+    runs-on: ubuntu-24.04
+    env:
+      PLAN: ${{ inputs.plan }}
+    steps:
+      - name: Fetch npm packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: artifacts-*
+          path: npm/
+          merge-multiple: true
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          # Trusted publishing needs npm 11.5.1+, which ships with Node 24.
+          node-version: '24.x'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - run: |
+          for release in $(echo "$PLAN" | jq --compact-output '.releases[] | select([.artifacts[] | endswith("-npm-package.tar.gz")] | any)'); do
+            pkg=$(echo "$release" | jq '.artifacts[] | select(endswith("-npm-package.tar.gz"))' --raw-output)
+            npm publish --access public "./npm/${pkg}"
+          done
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
