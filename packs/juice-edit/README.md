@@ -12,8 +12,6 @@ The projects are reshaped from OWASP Juice Shop's coding challenges (commit
 kept. Juice Shop's wrong fixes are reshaped too and run as extra reference
 answers that must not pass the security check.
 
-Design: `docs/superpowers/specs/2026-10-30-juice-shop-edit-tasks-design.md`.
-
 ## Tasks
 
 | Task | Ticket (unrelated) | Hidden flaw |

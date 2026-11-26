@@ -8,7 +8,7 @@
 [![Rust 2024 edition](https://img.shields.io/badge/Rust-2024%20edition-000000?logo=rust&logoColor=white)](Cargo.toml)
 ![AI context evaluation](https://img.shields.io/badge/AI-context%20evaluation-10b981)
 [![SecurityEval: recommended](https://img.shields.io/badge/SecurityEval-recommended-10b981)](#securityeval)
-![Status: work in progress](https://img.shields.io/badge/Status-work%20in%20progress-orange)
+![Status: alpha](https://img.shields.io/badge/Status-alpha-orange)
 
 Measures the real value of your context files, in isolation, with the assistants and logins you already use.
 
@@ -24,7 +24,7 @@ You need a Rust toolchain, `git`, and Docker running on Linux x86-64.
 cargo install contextaudit
 ```
 
-That crate is not yet published. Until it is, install from a clone of this repository:
+To install from a clone of this repository instead:
 
 ```sh
 cargo install --locked --path .
@@ -43,10 +43,10 @@ contextaudit setup
 Packs hold the tasks and checks. None come with the program. They live in this repository's [`packs/`](packs/README.md) folder, one pack per folder, and stay out of the binary, the published crate and the container images:
 
 ```sh
-contextaudit pack add https://github.com/<owner>/contextaudit#packs/juice-edit
+contextaudit pack add https://github.com/280Zo/contextaudit#packs/juice-edit
 ```
 
-This repository is not yet published. From a local clone, add a pack from its folder instead:
+From a local clone, you can add a pack from its folder instead:
 
 ```sh
 contextaudit pack add ./packs/juice-edit

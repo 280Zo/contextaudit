@@ -14,11 +14,10 @@ them out. Install the ones you want. Each folder here is one pack.
 ## Install a pack
 
 ```fish
-contextaudit pack add https://github.com/<owner>/contextaudit#packs/juice-edit
+contextaudit pack add https://github.com/280Zo/contextaudit#packs/juice-edit
 ```
 
-The URL is a placeholder: this repository is **not yet published**. Until it
-is, install from a local clone, run from the repository root:
+From a local clone, run from the repository root:
 
 ```fish
 contextaudit pack add ./packs/juice-edit

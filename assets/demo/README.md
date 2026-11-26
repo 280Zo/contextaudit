@@ -47,4 +47,3 @@ repository file viewer displays HTML source rather than running the demo.
 
 When the product UI and behavior settle, update the browser demo to match.
 Keep synthetic examples labeled and authentic terminal captures separate.
-This follow-up is also tracked in the Superpowers project planning notes.
