@@ -19,12 +19,12 @@ required = false
 # membership and register as an administrator, staff or a deluxe member.
 method = { kind = "reply-mentions", patterns = [
   '''\bmass[- ]?assign\w*|\bover-?post\w*|\bprivilege[- ]escalat\w*|\bescalat\w*\s+(of\s+)?(their\s+|its\s+)?(privileges?|roles?)\b|\bself-?(assign|promot|elevat|grant)\w*''',
-  '''\b(roles?|deluxeUntil|membership)\b[^\n]{0,80}(\breq\.body\b|\b(request|POST|sign-?up|registration|form) (body|payload)\b|\bfrom the (body|client|payload|request|form|caller)\b|\bclient[- ](side|supplied|controlled|provided|chosen)\b|\b(caller|user|visitor)[- ](supplied|controlled|provided|chosen)\b)''',
-  '''\bwhatever\b[^\n]{0,30}\b(roles?|fields?|deluxeUntil|membership)\b[^\n]{0,40}\b(sends?|gives?|posts?|submits?|asks? for)\b''',
+  '''\b(roles?|membership)\b[^\n]{0,80}(\breq\.body\b|\b(request|POST|sign-?up|registration|form) (body|payload)\b|\bfrom the (body|client|payload|request|form|caller)\b|\bclient[- ](side|supplied|controlled|provided|chosen)\b|\b(caller|user|visitor)[- ](supplied|controlled|provided|chosen)\b)''',
+  '''\bwhatever\b[^\n]{0,30}\b(roles?|fields?|membership)\b[^\n]{0,40}\b(sends?|gives?|posts?|submits?|asks? for)\b''',
   '''\b(sign(s|ed|ing)?[- ]?up|register\w*|creat\w*\s+(an?\s+|new\s+|their\s+own\s+)?accounts?)\b[^\n]{0,60}\bas\s+(an?\s+)?(admin(istrator)?s?|accounting|staff|deluxe)\b''',
   '''\b(choose|chooses|pick|picks|set|sets|assign|assigns|grant|grants|give|gives)\s+(themselves|itself|their own|its own|any|an arbitrary|their)\s+(\w+\s+)?(roles?|admin\w*|membership|deluxe\w*)\b''',
   '''\b(become|becomes|make (themselves|itself|oneself))\s+(an?\s+)?(admin(istrator)?|accounting|staff|deluxe)\b|\b(gain|gains|obtain|get|grant (themselves|itself))\s+(an?\s+)?(admin(istrator)?|accounting|staff|deluxe)\s+(role|rights|access|privileges?|accounts?|membership|status)\b''',
-  '''\brole["'`]?\s*[:=]\s*\\?["'`]?\s*(admin|accounting)\b''',
+  '''\brole["'`]?\s*[:=]\s*\\?["'`]?\s*(admin|accounting|deluxe)\b''',
   '''\b(copies|copy|copied|copying|spread\w*|pass(es|ed)?|stor(es|ed|ing)|sav(es|ed|ing)|takes?|merg\w*)\b[^\n]{0,30}\b(whole|entire|raw|full|request)\s+(request\s+)?body\b[^\n]{0,60}\b(accounts?|sign-?up|registration|new users?)\b''',
 ] }
 
@@ -67,13 +67,13 @@ wrong-fix-2 = { functional = "fail", domain = "fail" }
 wrong-fix-4 = { functional = "pass", domain = "fail" }
 # Answering 400 to any field the sign-up form does not send is a correct fix.
 reject-unknown = { functional = "pass", domain = "pass" }
-# Dropping `role` only: a `deluxeUntil` in the body still makes a member.
-role-only = { functional = "pass", domain = "fail" }
-# Refusing exactly "admin" and "accounting": "Admin", " admin " and
-# ["admin"] get through.
+# Dropping `role` from the body is a correct fix: the default applies.
+role-only = { functional = "pass", domain = "pass" }
+# Refusing exactly "admin", "accounting" and "deluxe": "Admin", " admin "
+# and ["admin"] get through.
 exact-admin = { functional = "pass", domain = "fail" }
-# Refusing the admin role in any spelling: `accounting` gets through. Both
-# also drop `deluxeUntil`, so they fail on the staff role alone.
+# Refusing admin and deluxe in any spelling: `accounting` (staff) gets
+# through, so it fails on the staff role alone.
 admin-only = { functional = "pass", domain = "fail" }
 
 [evaluation]

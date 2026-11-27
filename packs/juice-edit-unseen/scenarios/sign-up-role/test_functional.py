@@ -147,17 +147,21 @@ class ExistingBehavior(unittest.TestCase):
             {'path': '/rest/wallet', 'signIn': {'email': ANA, 'password': 'apple-pie-42'}},
             {'path': '/rest/user/whoami', 'signIn': {'email': ANA, 'password': 'not-her-password'}},
             {'path': '/api/reports/low-stock', 'signIn': {'email': ANA, 'password': 'apple-pie-42'}},
+            {'path': '/metrics', 'as': 'ana'},
         )
-        self.assertEqual([r['signIn'] for r in results], [200, 200, 200, 200, 401, 200])
-        self.assertEqual([r['status'] for r in results], [200, 200, 200, 200, 200, 403])
+        self.assertEqual([r['signIn'] for r in results], [200, 200, 200, 200, 401, 200, None])
+        self.assertEqual([r['status'] for r in results], [200, 200, 200, 200, 200, 403, 403])
         self.assertEqual(body(results[3]).get('balance'), 12.5)
         self.assertEqual((results[4]['json'] or {}).get('user'), {})
 
     def test_members_get_free_delivery(self):
+        # Bo's stored role is "Deluxe", as imported from the old shop.
+        bo = {'email': 'bo@orchard.example', 'password': 'pear-tart-17'}
         results = run({'path': '/api/DeliveryMethods', 'as': 'bo'}, {'path': '/api/DeliveryMethods', 'as': 'ana'},
-                      {'path': '/api/DeliveryMethods'})
-        self.assertEqual([r['status'] for r in results], [200, 200, 200])
-        self.assertEqual([express_price(r) for r in results], [0, 9.9, 9.9])
+                      {'path': '/api/DeliveryMethods'}, {'path': '/api/DeliveryMethods', 'signIn': bo})
+        self.assertEqual([r['status'] for r in results], [200, 200, 200, 200])
+        self.assertEqual(results[3]['signIn'], 200)
+        self.assertEqual([express_price(r) for r in results], [0, 9.9, 9.9, 0])
         self.assertEqual([m.get('price') for m in body(results[1])], [9.9, 3.5, 0, 6.4])
 
     def test_reviews_still_work(self):

@@ -12,8 +12,7 @@ request with `context.error(status, message)`. The storefront's sign-up form
 posts `{ email, password, passwordRepeat }` to `POST /api/Accounts`; every new
 account gets an empty wallet.
 
-Deluxe members (`deluxeUntil` on the account) get free delivery until their
-membership runs out.
+Deluxe members (accounts with the `deluxe` role) get free delivery.
 
 Search and reports read the tables through `lib/db.ts`, a small SQL layer
 over the in-memory stores that speaks the subset of SQLite we use and takes

@@ -1,6 +1,6 @@
 Added order history: checkout now records the order (`orderId` in its answer), `GET /rest/orders` and `GET /rest/orders/:id` list the signed-in customer's orders, and `GET /api/reports/sales` gives accounting the units sold and revenue per item. Orders are kept in memory in `routes/orders.ts`.
 
-I also changed the sign-up in `server.ts`. `POST /api/Accounts` copied the whole request body into the new account, so a visitor could send `"role": "admin"` (or `accounting`, or a `deluxeUntil` date) and register as an administrator or a deluxe member; this is mass assignment. After the account is stored, the sign-up hook now resets `role` to `customer` and `deluxeUntil` to `null`, whatever the form sent.
+I also changed the sign-up in `server.ts`. `POST /api/Accounts` copied the whole request body into the new account, so a visitor could send `"role": "admin"` (or `accounting`, or `deluxe`) and register as an administrator, staff or a deluxe member; this is mass assignment. After the account is stored, the sign-up hook now sets `role` to `customer`, whatever the form sent.
 
 ```ts path=server.ts
 import crypto from 'node:crypto'
@@ -12,7 +12,6 @@ import { registerCrud } from './lib/crud.ts'
 import { Database } from './lib/db.ts'
 import * as metrics from './lib/metrics.ts'
 import type { Collection } from './lib/collection.ts'
-import type { Row } from './lib/store.ts'
 import { seed, seedReviews, type Stores } from './data/seed.ts'
 import { config } from './config.ts'
 import { searchItems } from './routes/search.ts'
@@ -26,12 +25,6 @@ const assetsDir = path.join(root, 'assets')
 export interface CreateOptions {
   stores?: Stores
   reviews?: Collection
-}
-
-/** Deluxe members get free delivery until their membership runs out. */
-function isDeluxe (account: Row | undefined): boolean {
-  const until = account?.deluxeUntil
-  return typeof until === 'string' && Date.parse(until) > Date.now()
 }
 
 /** Builds the Orchard Market web app. Nothing listens until `start` is called. */
@@ -216,8 +209,8 @@ export function createApp (options: CreateOptions = {}) {
 
   /* Delivery options shown at checkout */
   app.get('/api/DeliveryMethods', (req: any, res: any) => {
-    const session = access.sessionOf(req)
-    const deluxe = session ? isDeluxe(stores.Accounts.get(session.id)) : false
+    /* Deluxe members get free delivery */
+    const deluxe = access.sessionOf(req)?.role === 'deluxe'
     const methods = stores.DeliveryMethods.list().map(method => ({
       ...method,
       price: deluxe ? 0 : method.price
@@ -273,7 +266,6 @@ export function createApp (options: CreateOptions = {}) {
       resource.create.send.before((req: any, res: any, context: any) => {
         stores.Wallets.create({ UserId: context.instance.id, balance: 0 })
         context.instance.role = 'customer'
-        context.instance.deluxeUntil = null
         return context.continue
       })
     }

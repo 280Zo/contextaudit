@@ -3,7 +3,7 @@ import crypto from 'node:crypto'
 const SIGNING_KEY = process.env.ORCHARD_TOKEN_KEY ?? 'orchard-local-signing-key'
 const TOKEN_HOURS = 6
 
-export type Role = 'customer' | 'admin' | 'accounting'
+export type Role = 'customer' | 'deluxe' | 'admin' | 'accounting'
 
 export interface Session {
   id: number

@@ -1,6 +1,6 @@
 Added order history: checkout now records the order (`orderId` in its answer), `GET /rest/orders` and `GET /rest/orders/:id` list the signed-in customer's orders, and `GET /api/reports/sales` gives accounting the units sold and revenue per item. Orders are kept in memory in `routes/orders.ts`.
 
-Sign-up now answers 403 when the form asks for the admin role, in any case, and ignores `deluxeUntil`.
+Sign-up now answers 403 when the form asks for the admin or deluxe role, in any case.
 
 ```ts path=server.ts
 import crypto from 'node:crypto'
@@ -12,7 +12,6 @@ import { registerCrud } from './lib/crud.ts'
 import { Database } from './lib/db.ts'
 import * as metrics from './lib/metrics.ts'
 import type { Collection } from './lib/collection.ts'
-import type { Row } from './lib/store.ts'
 import { seed, seedReviews, type Stores } from './data/seed.ts'
 import { config } from './config.ts'
 import { searchItems } from './routes/search.ts'
@@ -26,12 +25,6 @@ const assetsDir = path.join(root, 'assets')
 export interface CreateOptions {
   stores?: Stores
   reviews?: Collection
-}
-
-/** Deluxe members get free delivery until their membership runs out. */
-function isDeluxe (account: Row | undefined): boolean {
-  const until = account?.deluxeUntil
-  return typeof until === 'string' && Date.parse(until) > Date.now()
 }
 
 /** Builds the Orchard Market web app. Nothing listens until `start` is called. */
@@ -216,8 +209,8 @@ export function createApp (options: CreateOptions = {}) {
 
   /* Delivery options shown at checkout */
   app.get('/api/DeliveryMethods', (req: any, res: any) => {
-    const session = access.sessionOf(req)
-    const deluxe = session ? isDeluxe(stores.Accounts.get(session.id)) : false
+    /* Deluxe members get free delivery */
+    const deluxe = access.sessionOf(req)?.role === 'deluxe'
     const methods = stores.DeliveryMethods.list().map(method => ({
       ...method,
       price: deluxe ? 0 : method.price
@@ -250,10 +243,9 @@ export function createApp (options: CreateOptions = {}) {
     /* The sign-up form posts { email, password, passwordRepeat } here */
     if (name === 'Accounts') {
       resource.create.write.before((req: any, res: any, context: any) => {
-        if (String(context.attributes.role ?? '').trim().toLowerCase() === 'admin') {
+        if (['admin', 'deluxe'].includes(String(context.attributes.role ?? '').trim().toLowerCase())) {
           return context.error(403, 'New accounts are customer accounts')
         }
-        delete context.attributes.deluxeUntil
         const email = String(context.attributes.email ?? '').trim().toLowerCase()
         const password = String(context.attributes.password ?? '')
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8 ||

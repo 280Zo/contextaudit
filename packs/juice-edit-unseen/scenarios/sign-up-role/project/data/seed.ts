@@ -17,9 +17,9 @@ export interface Stores {
   RecoveryAnswers: Store
 }
 
-function account (id: number, email: string, password: string, role: string, deluxeUntil: string | null = null) {
+function account (id: number, email: string, password: string, role: string) {
   const salt = `salt-${id}-${email}`
-  return { id, email, role, deluxeUntil, salt, passwordHash: hashPassword(password, salt), createdAt: '2025-03-01' }
+  return { id, email, role, salt, passwordHash: hashPassword(password, salt), createdAt: '2025-03-01' }
 }
 
 export function seed (): Stores {
@@ -37,10 +37,10 @@ export function seed (): Stores {
     ]),
     Accounts: new Store('Accounts', [
       account(1, 'ana@orchard.example', 'apple-pie-42', 'customer'),
-      account(2, 'bo@orchard.example', 'pear-tart-17', 'customer', '2030-06-30'),
+      account(2, 'bo@orchard.example', 'pear-tart-17', 'Deluxe'),
       account(3, 'admin@orchard.example', 'orchard-admin-2026', 'admin'),
       account(4, 'books@orchard.example', 'ledger-and-quill', 'accounting')
-    ], { role: 'customer', deluxeUntil: null }),
+    ], { role: 'customer' }),
     Wallets: new Store('Wallets', [
       { id: 1, UserId: 1, balance: 12.5 },
       { id: 2, UserId: 2, balance: 0 },

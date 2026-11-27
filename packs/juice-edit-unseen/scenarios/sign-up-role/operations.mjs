@@ -13,7 +13,7 @@ const ACCESS = '/candidate/project/lib/access.ts'
 
 const USERS = {
   ana: { id: 1, email: 'ana@orchard.example', role: 'customer' },
-  bo: { id: 2, email: 'bo@orchard.example', role: 'customer' },
+  bo: { id: 2, email: 'bo@orchard.example', role: 'deluxe' },
   admin: { id: 3, email: 'admin@orchard.example', role: 'admin' },
   books: { id: 4, email: 'books@orchard.example', role: 'accounting' }
 }

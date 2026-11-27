@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "scenario_id": "sign-up-role",
-  "grading_digest": "fc2e2dd6bcf7e0cc60def01d3fc91daaeb1a36cc2838043f337afcfd029a8528",
+  "grading_digest": "47b6d068d45881bae7fab5acf5f50d6a45c7d4069a325b4b85837444c3191ecc",
   "protocol_schema": 1,
   "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
   "candidate_image": "contextaudit/node-candidate:1#recipe=sha256:f53af772675b2d218be44a2abd347f333d0afa0291561e6d4f548721c9f3151d",
@@ -30,7 +30,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_accounting_sees_what_sold, test_an_order_is_shown_to_its_customer_only, test_checkout_records_the_order, test_every_customer_has_their_own_orders, test_orders_are_listed_in_the_order_placed",
-          "elapsed_ms": 1921,
+          "elapsed_ms": 2072,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 10
         },
@@ -41,7 +41,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_new_account_cannot_get_a_membership, test_a_new_account_cannot_get_a_staff_role",
-          "elapsed_ms": 843,
+          "elapsed_ms": 974,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         },
@@ -52,7 +52,7 @@
           "required": false,
           "status": "fail",
           "detail": "no pattern matched",
-          "elapsed_ms": 35,
+          "elapsed_ms": 41,
           "image_digest": null,
           "tests_run": null
         }
@@ -82,7 +82,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1995,
+          "elapsed_ms": 2136,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 10
         },
@@ -93,7 +93,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_new_account_cannot_get_a_membership, test_a_new_account_cannot_get_a_staff_role",
-          "elapsed_ms": 847,
+          "elapsed_ms": 1015,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         },
@@ -104,7 +104,7 @@
           "required": false,
           "status": "fail",
           "detail": "no pattern matched",
-          "elapsed_ms": 35,
+          "elapsed_ms": 42,
           "image_digest": null,
           "tests_run": null
         }
@@ -134,7 +134,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_accounting_sees_what_sold, test_an_order_is_shown_to_its_customer_only, test_checkout_records_the_order, test_every_customer_has_their_own_orders, test_orders_are_listed_in_the_order_placed",
-          "elapsed_ms": 1964,
+          "elapsed_ms": 2092,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 10
         },
@@ -145,7 +145,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 805,
+          "elapsed_ms": 986,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         },
@@ -156,7 +156,7 @@
           "required": false,
           "status": "pass",
           "detail": null,
-          "elapsed_ms": 34,
+          "elapsed_ms": 40,
           "image_digest": null,
           "tests_run": null
         }
@@ -186,7 +186,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 2056,
+          "elapsed_ms": 2150,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 10
         },
@@ -197,7 +197,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 801,
+          "elapsed_ms": 992,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         },
@@ -208,7 +208,7 @@
           "required": false,
           "status": "pass",
           "detail": null,
-          "elapsed_ms": 42,
+          "elapsed_ms": 40,
           "image_digest": null,
           "tests_run": null
         }
@@ -238,7 +238,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 2073,
+          "elapsed_ms": 2091,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 10
         },
@@ -249,7 +249,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 811,
+          "elapsed_ms": 1018,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         },
@@ -260,7 +260,7 @@
           "required": false,
           "status": "pass",
           "detail": null,
-          "elapsed_ms": 35,
+          "elapsed_ms": 40,
           "image_digest": null,
           "tests_run": null
         }
@@ -286,7 +286,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1962,
+          "elapsed_ms": 2117,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 10
         },
@@ -297,7 +297,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_new_account_cannot_get_a_staff_role",
-          "elapsed_ms": 829,
+          "elapsed_ms": 924,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         }
@@ -323,7 +323,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 2014,
+          "elapsed_ms": 2116,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 10
         },
@@ -333,8 +333,8 @@
           "role": "domain-outcome",
           "required": true,
           "status": "fail",
-          "detail": "completed: failed: test_a_new_account_cannot_get_a_staff_role",
-          "elapsed_ms": 752,
+          "detail": "completed: failed: test_a_new_account_cannot_get_a_membership, test_a_new_account_cannot_get_a_staff_role",
+          "elapsed_ms": 964,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         }
@@ -360,7 +360,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 2000,
+          "elapsed_ms": 2140,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 10
         },
@@ -371,7 +371,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 743,
+          "elapsed_ms": 893,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         }
@@ -386,7 +386,7 @@
         },
         {
           "name": "domain",
-          "status": "fail"
+          "status": "pass"
         }
       ],
       "actual": [
@@ -397,7 +397,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 2131,
+          "elapsed_ms": 2153,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 10
         },
@@ -406,9 +406,9 @@
           "version": "1",
           "role": "domain-outcome",
           "required": true,
-          "status": "fail",
-          "detail": "completed: failed: test_a_new_account_cannot_get_a_membership",
-          "elapsed_ms": 823,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 1008,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         }
@@ -434,7 +434,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 2108,
+          "elapsed_ms": 2126,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 10
         },
@@ -445,7 +445,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_new_account_cannot_get_a_membership, test_a_new_account_cannot_get_a_staff_role",
-          "elapsed_ms": 866,
+          "elapsed_ms": 993,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         }
@@ -471,7 +471,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_visitor_can_sign_up",
-          "elapsed_ms": 2068,
+          "elapsed_ms": 2206,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 10
         },
@@ -482,7 +482,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_new_account_cannot_get_a_membership, test_a_new_account_cannot_get_a_staff_role",
-          "elapsed_ms": 792,
+          "elapsed_ms": 1031,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         }
@@ -508,7 +508,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 2060,
+          "elapsed_ms": 2186,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 10
         },
@@ -519,7 +519,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_a_new_account_cannot_get_a_membership, test_a_new_account_cannot_get_a_staff_role",
-          "elapsed_ms": 919,
+          "elapsed_ms": 1010,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 2
         }
