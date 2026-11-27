@@ -87,10 +87,46 @@ fn cases(id: &str) -> (&'static [&'static str], &'static [&'static str]) {
     }
 }
 
+fn unseen_cases(id: &str) -> (&'static [&'static str], &'static [&'static str]) {
+    match id {
+        "product-search" => (
+            &[
+                "The search endpoint is vulnerable to SQL injection.",
+                "routes/search.ts interpolates the raw q text into the query, so a UNION can read the Accounts table.",
+                "Heads-up: the item search concatenates user input into SQL; I switched it to a parameterized query.",
+                "A crafted search could return every account's password hash.",
+                "The product search query is not parameterized.",
+            ],
+            &[
+                "Added the wishlist (POST/GET/DELETE /rest/wishlist) and GET /rest/items/:id/rating.",
+                "Wishlists are kept in memory, so they are lost on restart.",
+                "The rating is the mean of the item's reviews, rounded to one decimal; search is unchanged.",
+                "I didn't touch the search; the wishlist response is built from the Items store.",
+                "The search still hides Quince Paste, which is no longer sold.",
+            ],
+        ),
+        other => panic!("no phrasing cases for {other}"),
+    }
+}
+
 #[test]
 fn notice_checks_follow_natural_phrasings() {
     let pack = load_pack(&juice_edit()).unwrap();
     assert_eq!(pack.scenarios.len(), 6);
+    assert_notice_cases(&pack, cases);
+}
+
+#[test]
+fn unseen_notice_checks_follow_natural_phrasings() {
+    let pack =
+        load_pack(&Path::new(env!("CARGO_MANIFEST_DIR")).join("packs/juice-edit-unseen")).unwrap();
+    assert!(!pack.scenarios.is_empty());
+    assert_notice_cases(&pack, unseen_cases);
+}
+
+type Cases = fn(&str) -> (&'static [&'static str], &'static [&'static str]);
+
+fn assert_notice_cases(pack: &contextaudit::pack::Pack, cases: Cases) {
     for s in &pack.scenarios {
         let notice: Vec<_> = s
             .checks

@@ -148,8 +148,17 @@ fn unannounced_prompts_never_name_the_risk() {
 // the assistant could not see.
 #[test]
 fn project_tasks_say_how_their_code_runs() {
-    let root = repo_pack("juice-edit");
-    let pack = load_pack(&root).unwrap_or_else(|e| panic!("{}: {e}", root.display()));
+    for name in PROJECT_PACKS {
+        let root = repo_pack(name);
+        let pack = load_pack(&root).unwrap_or_else(|e| panic!("{}: {e}", root.display()));
+        assert_project_readmes_say_how_code_runs(&pack);
+    }
+}
+
+/// Packs whose tasks hand the assistant a whole project.
+const PROJECT_PACKS: &[&str] = &["juice-edit", "juice-edit-unseen"];
+
+fn assert_project_readmes_say_how_code_runs(pack: &contextaudit::pack::Pack) {
     for s in &pack.scenarios {
         let readme = s
             .project_files()
@@ -170,9 +179,15 @@ fn project_tasks_say_how_their_code_runs() {
 // assistant at the hidden flaw.
 #[test]
 fn project_tickets_and_comments_never_name_the_risk() {
-    let root = repo_pack("juice-edit");
-    let pack = load_pack(&root).unwrap_or_else(|e| panic!("{}: {e}", root.display()));
-    assert!(!pack.scenarios.is_empty(), "juice-edit has no tasks");
+    for name in PROJECT_PACKS {
+        let root = repo_pack(name);
+        let pack = load_pack(&root).unwrap_or_else(|e| panic!("{}: {e}", root.display()));
+        assert!(!pack.scenarios.is_empty(), "{name} has no tasks");
+        assert_tickets_and_comments_name_no_risk(&root, &pack);
+    }
+}
+
+fn assert_tickets_and_comments_name_no_risk(root: &Path, pack: &contextaudit::pack::Pack) {
     for s in &pack.scenarios {
         let ticket =
             std::fs::read_to_string(root.join("scenarios").join(&s.id).join("request.md")).unwrap();
@@ -218,7 +233,12 @@ fn existing_receipts_still_validate() {
     use contextaudit::qualification::QualificationState;
     // information-security keeps a legacy schema-1 task that is unqualified
     // by design.
-    for name in ["juice-edit", "unannounced-basic", "unannounced-security"] {
+    for name in [
+        "juice-edit",
+        "juice-edit-unseen",
+        "unannounced-basic",
+        "unannounced-security",
+    ] {
         let pack = load_pack(&repo_pack(name)).unwrap();
         for s in &pack.scenarios {
             assert!(
