@@ -150,7 +150,8 @@ impl FakeBackend {
         self
     }
 
-    /// Makes `resolve_recipe_image(tag, ..)` find an image with this ID and label.
+    /// Makes `resolve_recipe_image(tag, ..)` find an image with this ID and
+    /// label, and lists it for label lookups of other tags in its repository.
     pub fn with_recipe_image(self, tag: &str, id: &str, label: Option<&str>) -> Self {
         self.lock()
             .recipe_images
@@ -242,13 +243,20 @@ impl Backend for FakeBackend {
         name: &str,
         recipe: &str,
     ) -> Result<ImageRef, BackendError> {
-        let (id, label) = self
-            .lock()
-            .recipe_images
+        let images = self.lock().recipe_images.clone();
+        let tagged = images
             .get(name)
-            .cloned()
-            .ok_or_else(|| BackendError::RecipeImageMissing(name.to_owned()))?;
-        super::verify_recipe_image(name, recipe, Some(&id), label.as_deref())
+            .map(|(id, label)| (id.as_str(), label.as_deref()));
+        let listed: Vec<super::ListedImage> = images
+            .iter()
+            .map(|(tag, (id, label))| super::ListedImage {
+                id: id.clone(),
+                repo_tags: vec![tag.clone()],
+                label: label.clone(),
+                created: 0,
+            })
+            .collect();
+        super::select_recipe_image(name, recipe, tagged, &listed)
     }
 
     async fn evaluate(

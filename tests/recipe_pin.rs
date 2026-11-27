@@ -12,7 +12,7 @@ use contextaudit::cli::{BackendKind, QualifyArgs, RunArgs};
 use contextaudit::error::RunError;
 use contextaudit::pack::load_pack;
 use contextaudit::qualification::{QualificationState, eligible_scenarios};
-use contextaudit::recipe::{recipe_for, recipe_hash};
+use contextaudit::recipe::{recipe_for, recipe_hash, recipe_tag};
 use contextaudit::runner::{RunOptions, run_with_backend};
 use tempfile::TempDir;
 use tokio::sync::mpsc;
@@ -232,6 +232,52 @@ async fn missing_label_refuses_and_names_setup() {
 async fn different_label_refuses_and_names_setup() {
     let other = format!("sha256:{}", "c".repeat(64));
     assert_refused(Some(&other)).await;
+}
+
+// Catches another version's `setup` re-tagging the plain tag hiding this
+// version's still-present image (found by its label and recipe tag).
+#[tokio::test]
+async fn retagged_plain_tag_still_finds_the_labeled_image() {
+    const OWN_ID: &str = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
+    let (_dir, args) = run_setup();
+    let other = format!("sha256:{}", "c".repeat(64));
+    let backend = LocalWithStubChecks::new(Judge::ByMarker)
+        .with_local_image(image(Some(&other)))
+        .with_local_image(LocalImage {
+            tag: recipe_tag(recipe_for(TAG).unwrap()),
+            id: OWN_ID.into(),
+            label: Some(recipe()),
+        })
+        // Right label but another repository: never used.
+        .with_local_image(LocalImage {
+            tag: "example/elsewhere:1".into(),
+            id: IMAGE_ID.into(),
+            label: Some(recipe()),
+        });
+    let counters = backend.counters();
+    let result = run(&args, backend).await.unwrap();
+    assert!(result.complete);
+    let pinned = serde_json::json!({ "name": TAG, "digest": OWN_ID });
+    let seen = counters.candidate_images.lock().unwrap().clone();
+    assert!(!seen.is_empty());
+    assert!(
+        seen.iter()
+            .all(|s| serde_json::from_str::<serde_json::Value>(s).unwrap() == pinned),
+        "{seen:?}"
+    );
+}
+
+// Catches a labeled image in another repository satisfying the recipe pin.
+#[tokio::test]
+async fn labeled_image_in_another_repository_is_refused() {
+    let (_dir, args) = run_setup();
+    let backend = LocalWithStubChecks::new(Judge::ByMarker).with_local_image(LocalImage {
+        tag: "example/elsewhere:1".into(),
+        id: IMAGE_ID.into(),
+        label: Some(recipe()),
+    });
+    let message = run(&args, backend).await.unwrap_err().to_string();
+    assert!(message.contains("contextaudit setup"), "{message}");
 }
 
 #[tokio::test]

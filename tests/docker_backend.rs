@@ -215,6 +215,73 @@ async fn docker_shutdown_races_concurrent_acquire() {
     assert_eq!(labeled_containers(&id).await, Vec::<String>::new());
 }
 
+// Catches two versions' recipe builds sharing one tag: the later build moves
+// the plain tag, and the earlier version must still find its own image.
+#[tokio::test]
+#[ignore = "needs a running Docker daemon"]
+async fn docker_recipe_images_of_two_versions_share_a_machine() {
+    use contextaudit::backend::docker::DockerBackend;
+    use contextaudit::recipe::{Recipe, build_tags, recipe_hash};
+
+    let mock = MockAssistant::new(None).unwrap();
+    let base = mock.image().pinned_reference().unwrap();
+    let tag: &'static str = Box::leak(format!("contextaudit-test/{}:1", run_id("recipe")).into());
+    let recipe = |marker: &str| -> &'static Recipe {
+        let dockerfile: &'static [u8] = Box::leak(
+            format!("FROM {base}\nLABEL test.marker={marker}\n")
+                .into_bytes()
+                .into(),
+        );
+        Box::leak(Box::new(Recipe {
+            image: tag,
+            files: Box::leak(Box::new([("Dockerfile", dockerfile)])),
+        }))
+    };
+    let (old, new) = (recipe("old"), recipe("new"));
+    let backend = DockerBackend::new(&run_id("recipe"), 0);
+    backend.check_available().await.unwrap();
+    backend.prepare_image(&mock.image()).await.unwrap();
+    backend.build_recipe(old).await.unwrap();
+    let old_id = backend
+        .resolve_recipe_image(tag, &recipe_hash(old))
+        .await
+        .unwrap()
+        .digest;
+    backend.build_recipe(new).await.unwrap();
+    let new_id = backend
+        .resolve_recipe_image(tag, &recipe_hash(new))
+        .await
+        .unwrap()
+        .digest;
+    assert_ne!(old_id, new_id);
+    // The plain tag now points at the new build; the old one is found by label.
+    let found = backend
+        .resolve_recipe_image(tag, &recipe_hash(old))
+        .await
+        .unwrap();
+    assert_eq!(found.digest, old_id);
+    let missing = format!("sha256:{}", "f".repeat(64));
+    let error = backend
+        .resolve_recipe_image(tag, &missing)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("contextaudit setup"), "{error}");
+
+    let docker = Docker::connect_with_local_defaults().unwrap();
+    for recipe in [old, new] {
+        for tag in build_tags(recipe) {
+            let _ = docker
+                .remove_image(
+                    &tag,
+                    None::<bollard::query_parameters::RemoveImageOptions>,
+                    None,
+                )
+                .await;
+        }
+    }
+    backend.shutdown().await.unwrap();
+}
+
 #[tokio::test]
 #[ignore = "needs a running Docker daemon"]
 async fn docker_shutdown_removes_run_containers() {

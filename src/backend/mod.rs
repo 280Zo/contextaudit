@@ -87,9 +87,11 @@ pub trait Backend: Send + Sync {
     async fn resolve_local_image(&self, _tag: &str) -> Result<ImageRef, BackendError> {
         Err(BackendError::NetworkUnsupported)
     }
-    /// Finds the locally built image tagged `name` and returns its exact
-    /// identity, only when its `contextaudit.recipe` label equals `recipe`.
-    /// Never downloads anything.
+    /// Finds a locally built image of `name`'s repository whose
+    /// `contextaudit.recipe` label equals `recipe` and returns its exact
+    /// identity: the image tagged `name` when its label matches, otherwise any
+    /// other image of that repository with the label (see
+    /// [`select_recipe_image`]). Never downloads anything.
     async fn resolve_recipe_image(
         &self,
         _name: &str,
@@ -160,6 +162,61 @@ pub fn verify_recipe_image(
     };
     image.pinned_reference()?;
     Ok(image)
+}
+
+/// A local image as a backend lists it: its ID, its `repo:tag` names, its
+/// `contextaudit.recipe` label (if any) and its creation time (Unix seconds).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedImage {
+    pub id: String,
+    pub repo_tags: Vec<String>,
+    pub label: Option<String>,
+    pub created: i64,
+}
+
+/// `repo` of `repo:tag`; a `:` before the last `/` is a registry port.
+pub fn image_repository(name: &str) -> &str {
+    let name = name.split('@').next().unwrap_or_default();
+    let slash = name.rfind('/');
+    match name.rfind(':') {
+        Some(colon) if slash.is_none_or(|s| colon > s) => &name[..colon],
+        _ => name,
+    }
+}
+
+/// The image a scenario pinned by recipe should use. `tagged` is the ID and
+/// label of the image tagged `name`, if there is one. When its label matches
+/// it wins; otherwise the newest image in `listed` that carries the label and
+/// a tag in `name`'s repository is used, so one contextaudit version's `setup`
+/// re-tagging `name` cannot hide another version's image. With neither, the
+/// error is the one for the tagged image (mismatch) or a missing image.
+pub fn select_recipe_image(
+    name: &str,
+    recipe: &str,
+    tagged: Option<(&str, Option<&str>)>,
+    listed: &[ListedImage],
+) -> Result<ImageRef, BackendError> {
+    if let Some((id, label)) = tagged
+        && label == Some(recipe)
+    {
+        return verify_recipe_image(name, recipe, Some(id), label);
+    }
+    let repository = image_repository(name);
+    let labeled = listed
+        .iter()
+        .filter(|image| image.label.as_deref() == Some(recipe))
+        .filter(|image| {
+            image
+                .repo_tags
+                .iter()
+                .any(|tag| image_repository(tag) == repository)
+        })
+        .max_by(|a, b| a.created.cmp(&b.created).then_with(|| a.id.cmp(&b.id)));
+    match (labeled, tagged) {
+        (Some(image), _) => verify_recipe_image(name, recipe, Some(&image.id), Some(recipe)),
+        (None, Some((id, label))) => verify_recipe_image(name, recipe, Some(id), label),
+        (None, None) => Err(BackendError::RecipeImageMissing(name.to_owned())),
+    }
 }
 
 /// Rejects staged paths that are absolute, empty, or contain `.`, `..`, empty
@@ -236,6 +293,119 @@ mod tests {
         for bad_id in [None, Some("sha256:abc")] {
             assert!(verify_recipe_image(tag, &recipe, bad_id, Some(&recipe)).is_err());
         }
+    }
+
+    fn listed(id: &str, tags: &[&str], label: Option<&str>, created: i64) -> ListedImage {
+        ListedImage {
+            id: id.to_owned(),
+            repo_tags: tags.iter().map(|t| (*t).to_owned()).collect(),
+            label: label.map(str::to_owned),
+            created,
+        }
+    }
+
+    // Catches another version's setup moving the plain tag hiding this version's image.
+    #[test]
+    fn recipe_image_is_found_by_label_when_the_tag_points_elsewhere() {
+        let recipe = format!("sha256:{}", "a".repeat(64));
+        let other = format!("sha256:{}", "b".repeat(64));
+        let tagged_id = format!("sha256:{}", "1".repeat(64));
+        let old_id = format!("sha256:{}", "2".repeat(64));
+        let new_id = format!("sha256:{}", "3".repeat(64));
+        let tag = "contextaudit/node-candidate:1";
+        let images = [
+            listed(&tagged_id, &[tag], Some(&other), 30),
+            listed(
+                &old_id,
+                &["contextaudit/node-candidate:r-aaaaaaaaaaaa"],
+                Some(&recipe),
+                10,
+            ),
+            listed(
+                &new_id,
+                &["contextaudit/node-candidate:r-aaaaaaaaaaaa"],
+                Some(&recipe),
+                20,
+            ),
+            listed(
+                &format!("sha256:{}", "4".repeat(64)),
+                &["example/elsewhere:1"],
+                Some(&recipe),
+                40,
+            ),
+        ];
+        let tagged = Some((tagged_id.as_str(), Some(other.as_str())));
+        let found = select_recipe_image(tag, &recipe, tagged, &images).unwrap();
+        assert_eq!(found.name, tag);
+        assert_eq!(found.digest, new_id);
+        // Untagged entirely (plain tag gone), still found by label.
+        let found = select_recipe_image(tag, &recipe, None, &images).unwrap();
+        assert_eq!(found.digest, new_id);
+        // A matching tag wins without the listing.
+        let tagged = Some((tagged_id.as_str(), Some(recipe.as_str())));
+        let found = select_recipe_image(tag, &recipe, tagged, &[]).unwrap();
+        assert_eq!(found.digest, tagged_id);
+    }
+
+    // Catches the label lookup accepting a wrong image instead of the setup refusal.
+    #[test]
+    fn no_labeled_image_keeps_the_setup_refusal() {
+        let recipe = format!("sha256:{}", "a".repeat(64));
+        let other = format!("sha256:{}", "b".repeat(64));
+        let id = format!("sha256:{}", "1".repeat(64));
+        let tag = "contextaudit/node-candidate:1";
+        let elsewhere = [
+            listed(&id, &[tag], Some(&other), 1),
+            listed(&id, &["example/elsewhere:1"], Some(&recipe), 2),
+            listed(&id, &[], Some(&recipe), 3),
+        ];
+        let error =
+            select_recipe_image(tag, &recipe, Some((&id, Some(&other))), &elsewhere).unwrap_err();
+        assert!(
+            matches!(error, BackendError::RecipeMismatch { .. }),
+            "{error:?}"
+        );
+        assert!(error.to_string().contains("contextaudit setup"), "{error}");
+        let error = select_recipe_image(tag, &recipe, None, &elsewhere).unwrap_err();
+        assert!(
+            matches!(error, BackendError::RecipeImageMissing(_)),
+            "{error:?}"
+        );
+        assert!(error.to_string().contains("contextaudit setup"), "{error}");
+    }
+
+    #[test]
+    fn image_repository_drops_only_the_tag() {
+        assert_eq!(image_repository("a/b:1"), "a/b");
+        assert_eq!(image_repository("host:5000/a/b:1"), "host:5000/a/b");
+        assert_eq!(image_repository("host:5000/a/b"), "host:5000/a/b");
+        assert_eq!(image_repository("a/b@sha256:abc"), "a/b");
+    }
+
+    #[tokio::test]
+    async fn fake_backend_finds_recipe_images_by_label() {
+        let recipe = format!("sha256:{}", "a".repeat(64));
+        let other = format!("sha256:{}", "b".repeat(64));
+        let own = format!("sha256:{}", "2".repeat(64));
+        let tag = "contextaudit/node-candidate:1";
+        let backend = fake::FakeBackend::new()
+            .with_recipe_image(tag, &format!("sha256:{}", "1".repeat(64)), Some(&other))
+            .with_recipe_image(
+                "contextaudit/node-candidate:r-aaaaaaaaaaaa",
+                &own,
+                Some(&recipe),
+            );
+        let found = backend.resolve_recipe_image(tag, &recipe).await.unwrap();
+        assert_eq!(found.digest, own);
+        let refused = fake::FakeBackend::new()
+            .with_recipe_image(tag, &own, Some(&other))
+            .resolve_recipe_image(tag, &recipe)
+            .await
+            .unwrap_err();
+        assert!(
+            refused.to_string().contains("contextaudit setup"),
+            "{refused}"
+        );
     }
 
     #[test]

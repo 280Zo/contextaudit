@@ -48,6 +48,8 @@ contextaudit setup
 
 `setup` builds the assistant and checker images from recipes inside the program and pulls the base images they are pinned to. It needs Docker and network access, and it is safe to run again. Add `--assistant claude-code` or `--assistant opencode` to build only that assistant's image. Runs never download anything; if an image is missing, the run stops and tells you to run `setup`.
 
+Different contextaudit versions can share a machine. Each build is tagged twice: with its plain name, such as `contextaudit/node-candidate:1`, and with a tag for its exact recipe, such as `contextaudit/node-candidate:r-1a2b3c4d5e6f`. Runs find their image by its recipe label, so if another version's `setup` moves the plain tag, both versions still find their own images.
+
 ## Add a pack
 
 Packs hold the tasks and checks. None come with the program. They live in this repository's [`packs/`](packs/README.md) folder, one pack per folder, and stay out of the binary, the published crate and the container images:

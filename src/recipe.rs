@@ -78,6 +78,25 @@ fn hash_files(files: &[(&str, &[u8])]) -> String {
     format!("sha256:{hex}")
 }
 
+/// `<repo>:r-<first 12 hex of the recipe hash>`: the tag only an image built
+/// from this exact recipe carries, so another version's `setup` re-tagging
+/// `recipe.image` leaves this image findable.
+pub fn recipe_tag(recipe: &Recipe) -> String {
+    let hash = recipe_hash(recipe);
+    let hex = hash.strip_prefix("sha256:").unwrap_or(&hash);
+    format!(
+        "{}:r-{}",
+        crate::backend::image_repository(recipe.image),
+        &hex[..12]
+    )
+}
+
+/// Every tag `setup` gives a build of `recipe`: its plain image tag, then
+/// [`recipe_tag`].
+pub fn build_tags(recipe: &Recipe) -> [String; 2] {
+    [recipe.image.to_owned(), recipe_tag(recipe)]
+}
+
 pub fn recipe_for(image: &str) -> Option<&'static Recipe> {
     RECIPES.iter().find(|recipe| recipe.image == image)
 }
@@ -238,6 +257,34 @@ mod tests {
         assert!(recipe_for(crate::assistant::opencode::IMAGE_TAG).is_some());
         assert_eq!(RECIPES[0].image, crate::assistant::claude_code::IMAGE_TAG);
         assert_eq!(RECIPES[1].image, crate::assistant::opencode::IMAGE_TAG);
+    }
+
+    // Catches two versions' builds sharing only the plain tag, so one hides the other.
+    #[test]
+    fn builds_get_the_plain_tag_and_a_recipe_specific_tag() {
+        let recipe = recipe_for("contextaudit/node-candidate:1").unwrap();
+        let hex = recipe_hash(recipe)["sha256:".len()..].to_owned();
+        assert_eq!(
+            build_tags(recipe),
+            [
+                "contextaudit/node-candidate:1".to_owned(),
+                format!("contextaudit/node-candidate:r-{}", &hex[..12]),
+            ]
+        );
+        let other = Recipe {
+            image: "contextaudit/node-candidate:1",
+            files: &[("Dockerfile", b"FROM other\n")],
+        };
+        assert_ne!(recipe_tag(&other), recipe_tag(recipe));
+        for recipe in &RECIPES {
+            let [plain, specific] = build_tags(recipe);
+            assert_eq!(plain, recipe.image);
+            assert_eq!(
+                crate::backend::image_repository(&specific),
+                crate::backend::image_repository(recipe.image)
+            );
+            assert_eq!(specific.rsplit_once(":r-").unwrap().1.len(), 12);
+        }
     }
 
     #[test]

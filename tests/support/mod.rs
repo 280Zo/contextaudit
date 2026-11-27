@@ -167,17 +167,22 @@ impl Backend for LocalWithStubChecks {
         name: &str,
         recipe: &str,
     ) -> Result<ImageRef, BackendError> {
-        let image = self
+        let tagged = self
             .images
             .iter()
             .find(|image| image.tag == name)
-            .ok_or_else(|| BackendError::RecipeImageMissing(name.to_owned()))?;
-        contextaudit::backend::verify_recipe_image(
-            name,
-            recipe,
-            Some(&image.id),
-            image.label.as_deref(),
-        )
+            .map(|image| (image.id.as_str(), image.label.as_deref()));
+        let listed: Vec<_> = self
+            .images
+            .iter()
+            .map(|image| contextaudit::backend::ListedImage {
+                id: image.id.clone(),
+                repo_tags: vec![image.tag.clone()],
+                label: image.label.clone(),
+                created: 0,
+            })
+            .collect();
+        contextaudit::backend::select_recipe_image(name, recipe, tagged, &listed)
     }
     async fn prepare_evaluation(&self, _images: &[String]) -> Result<(), BackendError> {
         match self.judge {

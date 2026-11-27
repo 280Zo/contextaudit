@@ -9,14 +9,15 @@ use crate::backend::docker::DockerBackend;
 use crate::cli::{SetupArgs, SetupAssistant};
 use crate::error::{BackendError, RunError};
 use crate::pack::installed::InstalledPack;
-use crate::recipe::{Recipe, recipe_for, recipe_hash};
+use crate::recipe::{Recipe, recipe_for, recipe_hash, recipe_tag};
 
 const NODE_CANDIDATE: &str = "contextaudit/node-candidate:1";
 
 /// One thing setup does.
 #[derive(Debug)]
 pub enum SetupStep {
-    /// Build this recipe, unless its tag already carries the recipe's label.
+    /// Build this recipe, tagged with both [`crate::recipe::build_tags`],
+    /// unless an image of its repository already carries the recipe's label.
     Build(&'static Recipe),
     /// Pull this image, pinned by digest, unless it is already present. `pack`
     /// names the installed pack that asked for it, if one did.
@@ -146,8 +147,11 @@ pub async fn run(args: &SetupArgs, out: &mut dyn Write) -> Result<(), RunError> 
     say(out, "Setup finished.")
 }
 
-/// Builds `recipe` unless its tag already carries the right label, then
-/// confirms the label on what was built.
+/// Builds `recipe` unless an image of its repository already carries the
+/// right label (found the way runs find it), then confirms the label on what
+/// was built. Builds get both [`crate::recipe::build_tags`]; an image found
+/// already built gets the recipe tag too, so other versions' setups cannot
+/// hide it.
 async fn build(
     docker: &DockerBackend,
     recipe: &Recipe,
@@ -155,10 +159,15 @@ async fn build(
 ) -> Result<(), RunError> {
     let hash = recipe_hash(recipe);
     match docker.resolve_recipe_image(recipe.image, &hash).await {
-        Ok(_) => {
+        Ok(found) => {
+            docker.tag_recipe_image(recipe, &found.digest).await?;
             return say(
                 out,
-                &format!("{} is already built from this recipe", recipe.image),
+                &format!(
+                    "{} is already built from this recipe (also tagged {})",
+                    recipe.image,
+                    recipe_tag(recipe)
+                ),
             );
         }
         Err(BackendError::RecipeImageMissing(_) | BackendError::RecipeMismatch { .. }) => {}
@@ -170,7 +179,14 @@ async fn build(
     )?;
     docker.build_recipe(recipe).await?;
     docker.resolve_recipe_image(recipe.image, &hash).await?;
-    say(out, &format!("Built {}", recipe.image))
+    say(
+        out,
+        &format!(
+            "Built {} (also tagged {})",
+            recipe.image,
+            recipe_tag(recipe)
+        ),
+    )
 }
 
 fn say(out: &mut dyn Write, line: &str) -> Result<(), RunError> {

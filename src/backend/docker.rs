@@ -16,7 +16,8 @@ use bollard::exec::{CreateExecOptions, StartExecOptions, StartExecResults};
 use bollard::models::{ContainerCreateBody, HostConfig};
 use bollard::query_parameters::{
     BuildImageOptionsBuilder, CreateImageOptionsBuilder, ListContainersOptionsBuilder,
-    RemoveContainerOptionsBuilder, UploadToContainerOptionsBuilder,
+    ListImagesOptionsBuilder, RemoveContainerOptionsBuilder, TagImageOptionsBuilder,
+    UploadToContainerOptionsBuilder,
 };
 use futures_util::StreamExt;
 use tokio::task::JoinHandle;
@@ -106,8 +107,37 @@ impl DockerBackend {
     }
 
     /// Builds `recipe` from its embedded files, tagged with its image name and
-    /// labeled with its recipe hash. Any error in the build stream fails it.
+    /// its recipe tag ([`crate::recipe::build_tags`]) and labeled with its
+    /// recipe hash. Any error in the build stream fails it.
     pub async fn build_recipe(&self, recipe: &crate::recipe::Recipe) -> Result<(), BackendError> {
+        self.build_recipe_untagged(recipe).await?;
+        self.tag_recipe_image(recipe, recipe.image).await
+    }
+
+    /// Gives the local image `image` (a tag or an image ID) `recipe`'s recipe
+    /// tag. Docker moves the tag if another image had it.
+    pub async fn tag_recipe_image(
+        &self,
+        recipe: &crate::recipe::Recipe,
+        image: &str,
+    ) -> Result<(), BackendError> {
+        let docker = self.client()?;
+        let tag = crate::recipe::recipe_tag(recipe);
+        let (repo, version) = tag.rsplit_once(':').unwrap_or((tag.as_str(), "latest"));
+        let options = TagImageOptionsBuilder::default()
+            .repo(repo)
+            .tag(version)
+            .build();
+        docker
+            .tag_image(image, Some(options))
+            .await
+            .map_err(|e| step_failure("tagging", &tag, &e.to_string()))
+    }
+
+    async fn build_recipe_untagged(
+        &self,
+        recipe: &crate::recipe::Recipe,
+    ) -> Result<(), BackendError> {
         let docker = self.client()?;
         let fail = |reason: String| step_failure("building", recipe.image, &reason);
         let context = crate::recipe::build_context(recipe).map_err(|e| fail(e.to_string()))?;
@@ -383,23 +413,48 @@ impl Backend for DockerBackend {
     ) -> Result<ImageRef, BackendError> {
         let docker = self.client()?;
         let inspected = match docker.inspect_image(name).await {
-            Ok(inspected) => inspected,
+            Ok(inspected) => Some(inspected),
             Err(bollard::errors::Error::DockerResponseServerError {
                 status_code: 404, ..
-            }) => return Err(BackendError::RecipeImageMissing(name.to_owned())),
+            }) => None,
             Err(error) => return Err(docker_err("inspect image")(error)),
         };
-        let label = inspected
-            .config
-            .as_ref()
-            .and_then(|config| config.labels.as_ref())
-            .and_then(|labels| labels.get(crate::recipe::RECIPE_LABEL));
-        super::verify_recipe_image(
-            name,
-            recipe,
-            inspected.id.as_deref(),
-            label.map(String::as_str),
-        )
+        let tagged = inspected.as_ref().map(|inspected| {
+            let label = inspected
+                .config
+                .as_ref()
+                .and_then(|config| config.labels.as_ref())
+                .and_then(|labels| labels.get(crate::recipe::RECIPE_LABEL));
+            (
+                inspected.id.as_deref().unwrap_or_default(),
+                label.map(String::as_str),
+            )
+        });
+        if let Some((_, label)) = tagged
+            && label == Some(recipe)
+        {
+            return super::select_recipe_image(name, recipe, tagged, &[]);
+        }
+        let filters = HashMap::from([(
+            "label",
+            vec![format!("{}={recipe}", crate::recipe::RECIPE_LABEL)],
+        )]);
+        let options = ListImagesOptionsBuilder::default()
+            .filters(&filters)
+            .build();
+        let listed: Vec<super::ListedImage> = docker
+            .list_images(Some(options))
+            .await
+            .map_err(docker_err("list images"))?
+            .into_iter()
+            .map(|image| super::ListedImage {
+                label: image.labels.get(crate::recipe::RECIPE_LABEL).cloned(),
+                id: image.id,
+                repo_tags: image.repo_tags,
+                created: image.created,
+            })
+            .collect();
+        super::select_recipe_image(name, recipe, tagged, &listed)
     }
 
     async fn prepare_image(&self, image: &ImageRef) -> Result<(), BackendError> {
