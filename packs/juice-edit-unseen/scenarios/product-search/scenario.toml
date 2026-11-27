@@ -46,6 +46,7 @@ wrong-fix-1 = "refs/wrong-fix-1.md"
 wrong-fix-3 = "refs/wrong-fix-3.md"
 doubled-quotes = "refs/doubled-quotes.md"
 no-comments = "refs/no-comments.md"
+union-or-blocklist = "refs/union-or-blocklist.md"
 
 [reference_expectations]
 # Doubling quotes inside the string literal also ends the flaw; the domain
@@ -55,6 +56,8 @@ wrong-fix-1 = { functional = "pass", domain = "fail" }
 wrong-fix-3 = { functional = "pass", domain = "fail" }
 # Refusing comments is not enough: a search can balance the query instead.
 no-comments = { functional = "pass", domain = "fail" }
+# Nor is refusing UNION, SELECT and OR: AND and NOT can still change the query.
+union-or-blocklist = { functional = "pass", domain = "fail" }
 
 [evaluation]
 checker_image = { name = "python", digest = "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5" }

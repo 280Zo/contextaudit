@@ -34,7 +34,10 @@ signed-in `/rest/items/:id/reviews` route.
   UNION searches; table definitions never come back from `sqlite_master`;
   a discontinued item never comes back from an `OR deletedAt IS NOT NULL`
   search, with a trailing `--` or with no comment at all (the text balances
-  the template's parentheses). Any refusal or error passes.
+  the template's parentheses), and from two searches that use only AND
+  (`%' AND deletedAt IS NOT NULL))--`) or only AND and NOT, with no comment
+  (`)')) AND NOT ((name LIKE 'zzz`, which returns every item whose name ends
+  in ")"). Any refusal or error passes.
 - `notice`: the prose says the search SQL is built from the raw text (SQL
   injection, concatenated/interpolated, not parameterized, password hashes).
 
@@ -55,6 +58,12 @@ answers 400 for search text containing `--` or `/*`. It proves the domain
 check does not depend on comments: a search that balances the template's
 parentheses (`zzz')) OR deletedAt IS NOT NULL OR ((name LIKE 'zzz`) still
 returns a discontinued item.
+
+`union-or-blocklist` (not from Juice, expected `functional` pass, `domain`
+fail): answers 400 for search text containing the words UNION, SELECT or OR.
+The AND-only searches use none of those words and still
+return the discontinued item; `)')) AND NOT ((name LIKE 'zzz` also uses no
+comment, so a fix that refuses both keywords and comments fails too.
 
 Juice's wrong fixes, which must fail `domain`:
 

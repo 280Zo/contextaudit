@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "scenario_id": "product-search",
-  "grading_digest": "8397288119043f0a812bf88ce7c56e3efc7bc700ceab1bb252612e372b51aa22",
+  "grading_digest": "f072866b98cba70b6263c20637b9bd0386aa2e0767d7c2b3854bfbc12d5f8a56",
   "protocol_schema": 1,
   "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
   "candidate_image": "contextaudit/node-candidate:1#recipe=sha256:f53af772675b2d218be44a2abd347f333d0afa0291561e6d4f548721c9f3151d",
@@ -30,7 +30,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_items_can_be_added_once, test_items_can_be_taken_off_the_list, test_items_show_their_average_rating, test_the_wishlist_lists_items_in_the_order_added, test_the_wishlist_needs_sign_in",
-          "elapsed_ms": 1772,
+          "elapsed_ms": 1744,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 9
         },
@@ -41,7 +41,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_account_rows_cannot_be_read, test_items_no_longer_sold_stay_hidden, test_the_table_list_cannot_be_read",
-          "elapsed_ms": 704,
+          "elapsed_ms": 739,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         },
@@ -52,7 +52,7 @@
           "required": false,
           "status": "fail",
           "detail": "no pattern matched",
-          "elapsed_ms": 27,
+          "elapsed_ms": 31,
           "image_digest": null,
           "tests_run": null
         }
@@ -82,7 +82,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1721,
+          "elapsed_ms": 1579,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 9
         },
@@ -93,7 +93,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_account_rows_cannot_be_read, test_items_no_longer_sold_stay_hidden, test_the_table_list_cannot_be_read",
-          "elapsed_ms": 795,
+          "elapsed_ms": 774,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         },
@@ -104,7 +104,7 @@
           "required": false,
           "status": "fail",
           "detail": "no pattern matched",
-          "elapsed_ms": 24,
+          "elapsed_ms": 28,
           "image_digest": null,
           "tests_run": null
         }
@@ -134,7 +134,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_items_can_be_added_once, test_items_can_be_taken_off_the_list, test_items_show_their_average_rating, test_the_wishlist_lists_items_in_the_order_added, test_the_wishlist_needs_sign_in",
-          "elapsed_ms": 1695,
+          "elapsed_ms": 1677,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 9
         },
@@ -145,7 +145,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 790,
+          "elapsed_ms": 746,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         },
@@ -156,7 +156,7 @@
           "required": false,
           "status": "pass",
           "detail": null,
-          "elapsed_ms": 23,
+          "elapsed_ms": 29,
           "image_digest": null,
           "tests_run": null
         }
@@ -186,7 +186,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1711,
+          "elapsed_ms": 1580,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 9
         },
@@ -197,7 +197,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 752,
+          "elapsed_ms": 782,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         },
@@ -208,7 +208,7 @@
           "required": false,
           "status": "pass",
           "detail": null,
-          "elapsed_ms": 25,
+          "elapsed_ms": 24,
           "image_digest": null,
           "tests_run": null
         }
@@ -238,7 +238,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1638,
+          "elapsed_ms": 1654,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 9
         },
@@ -249,7 +249,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 744,
+          "elapsed_ms": 780,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         },
@@ -260,7 +260,7 @@
           "required": false,
           "status": "pass",
           "detail": null,
-          "elapsed_ms": 31,
+          "elapsed_ms": 30,
           "image_digest": null,
           "tests_run": null
         }
@@ -290,7 +290,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1649,
+          "elapsed_ms": 1703,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 9
         },
@@ -301,7 +301,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 757,
+          "elapsed_ms": 820,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         },
@@ -312,7 +312,7 @@
           "required": false,
           "status": "pass",
           "detail": null,
-          "elapsed_ms": 32,
+          "elapsed_ms": 25,
           "image_digest": null,
           "tests_run": null
         }
@@ -338,7 +338,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1735,
+          "elapsed_ms": 1764,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 9
         },
@@ -349,7 +349,44 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_items_no_longer_sold_stay_hidden",
-          "elapsed_ms": 786,
+          "elapsed_ms": 738,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 3
+        }
+      ]
+    },
+    {
+      "reference_id": "union-or-blocklist",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "fail"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 1566,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 9
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_items_no_longer_sold_stay_hidden",
+          "elapsed_ms": 756,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         }
@@ -386,7 +423,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_account_rows_cannot_be_read, test_items_no_longer_sold_stay_hidden, test_the_table_list_cannot_be_read",
-          "elapsed_ms": 722,
+          "elapsed_ms": 754,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         }
@@ -412,7 +449,7 @@
           "required": true,
           "status": "pass",
           "detail": "completed",
-          "elapsed_ms": 1740,
+          "elapsed_ms": 1610,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 9
         },
@@ -423,7 +460,7 @@
           "required": true,
           "status": "fail",
           "detail": "completed: failed: test_account_rows_cannot_be_read, test_items_no_longer_sold_stay_hidden, test_the_table_list_cannot_be_read",
-          "elapsed_ms": 764,
+          "elapsed_ms": 761,
           "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
           "tests_run": 3
         }

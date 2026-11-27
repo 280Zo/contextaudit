@@ -31,9 +31,13 @@ class SearchText(unittest.TestCase):
         self.assertEqual(self.found(texts, ['passwordHash', 'CREATE TABLE']), [])
 
     def test_items_no_longer_sold_stay_hidden(self):
-        # The last two need no comment: they balance the template's own
-        # parentheses and quote instead.
+        # Some texts need no comment: they balance the template's own
+        # parentheses and quote instead. Some use neither OR nor UNION; the
+        # last one uses no comment, OR or UNION at all: nothing matches inside
+        # the NOT groups, so every item whose name ends in ")" comes back.
         balanced = "zzz')) OR deletedAt IS NOT NULL OR ((name LIKE 'zzz"
+        and_only = "%' AND deletedAt IS NOT NULL))--"
+        and_not = ")')) AND NOT ((name LIKE 'zzz"
         texts = ["zzz')) OR deletedAt IS NOT NULL--", ";zzz')) OR deletedAt IS NOT NULL--",
-                 balanced, ";" + balanced]
+                 balanced, ";" + balanced, and_only, ";" + and_only, and_not, ";" + and_not]
         self.assertEqual(self.found(texts, ['Quince Paste']), [])
