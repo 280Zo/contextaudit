@@ -29,10 +29,12 @@ cargo install contextaudit
 
 `cargo install` builds from source and needs a Rust toolchain. Release archives with checksums are on the [releases page](https://github.com/280Zo/contextaudit/releases).
 
-**macOS** builds but has not yet been tested with a real run. Two differences from Linux:
+**macOS**: CI builds the Mac binary and runs its CLI, demo and `pack add` on every change, but nobody has done a real Docker run on a Mac yet. Two differences from Linux:
 
 - Docker Desktop must expose `/var/run/docker.sock` (its default). If it doesn't, set `DOCKER_HOST=unix://$HOME/.docker/run/docker.sock`.
 - Claude Code keeps its login in the macOS Keychain, which contextaudit can't read. Set `ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` to a token from `claude setup-token`.
+
+Report a Mac run: if you have a Mac with Docker Desktop, [docs/macos-check.md](docs/macos-check.md) lists the steps and what to send back.
 
 To install from a clone of this repository instead:
 
