@@ -132,7 +132,7 @@ fn every_other_fixture_displays_its_computed_state() {
                 "No usable trials",
                 "0 usable pairs",
                 "error 12",
-                "Unscored",
+                "demo-domain: unscored",
                 "Synthetic required check unscored",
             ],
             &["PASS", "REGRESSION"],
@@ -201,8 +201,8 @@ fn checks_effort_and_cost_follow_reported_data_only() {
     let text = screen(finished(DemoCase::Improvement), 120, 40);
     for expected in [
         "Check observations",
-        "demo-functional: Pass",
-        "demo-domain: Pass",
+        "demo-functional: pass",
+        "demo-domain: pass",
         "Scripted synthetic observation; no evaluator executed",
         "Effort (turns)",
         "Cost not reported",

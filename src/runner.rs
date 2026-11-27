@@ -503,7 +503,9 @@ async fn check_local_models(
 }
 
 /// Finds each locally built assistant image and tells the assistant exactly
-/// which image to use. Never downloads anything.
+/// which image to use. A tag this binary has a recipe for is resolved by its
+/// recipe label, like recipe-pinned checker images, so another version's
+/// image under the same tag is never used. Never downloads anything.
 async fn resolve_assistant_images(
     assistants: &mut [Box<dyn Assistant>],
     backend: &dyn Backend,
@@ -512,14 +514,23 @@ async fn resolve_assistant_images(
         let Some(tag) = assistant.local_image_tag() else {
             continue;
         };
-        match backend.resolve_local_image(&tag).await {
+        let resolved = match crate::recipe::recipe_for(&tag) {
+            Some(recipe) => backend
+                .resolve_recipe_image(&tag, &crate::recipe::recipe_hash(recipe))
+                .await
+                .map(|image| crate::assistant::ImageRef {
+                    name: crate::backend::image_repository(&tag).to_owned(),
+                    digest: image.digest,
+                }),
+            None => backend.resolve_local_image(&tag).await,
+        };
+        match resolved {
             Ok(image) => assistant.use_image(image),
             Err(error) => {
                 let name = assistant.name().to_owned();
                 return Err(RunError::Usage(format!(
-                    "the image {tag:?} for assistant {name} was not found on this machine \
-                     ({error}). Nothing is downloaded for you; run `contextaudit setup` \
-                     to build it"
+                    "the image {tag:?} for assistant {name} cannot be used ({error}). \
+                     Nothing is downloaded for you; run `contextaudit setup` to build it"
                 )));
             }
         }
@@ -572,7 +583,13 @@ async fn prepare(
         }
         let image = assistant.image();
         if !prepared.contains(&image) {
-            backend.prepare_image(&image).await?;
+            backend
+                .prepare_image(&image)
+                .await
+                .map_err(|error| match error {
+                    BackendError::ImageMissing(_) => RunError::Usage(error.to_string()),
+                    other => other.into(),
+                })?;
             prepared.push(image);
         }
     }
@@ -1039,16 +1056,23 @@ mod tests {
         mock: MockAssistant,
         image: ImageRef,
         local: bool,
+        tag: &'static str,
     }
 
     impl Netty {
         fn boxed() -> Box<dyn Assistant> {
+            Self::tagged("ctxy/netty:1")
+        }
+
+        /// Like [`Netty::boxed`], with `tag` as its locally built image.
+        fn tagged(tag: &'static str) -> Box<dyn Assistant> {
             let mock = MockAssistant::new(None).unwrap();
             let image = mock.image();
             Box::new(Self {
                 mock,
                 image,
                 local: false,
+                tag,
             })
         }
 
@@ -1059,6 +1083,7 @@ mod tests {
                 mock,
                 image,
                 local: true,
+                tag: "ctxy/netty:1",
             })
         }
     }
@@ -1097,7 +1122,7 @@ mod tests {
                 .then(|| crate::local_model::LocalModel::new("llama3.1:8b").unwrap())
         }
         fn local_image_tag(&self) -> Option<String> {
-            Some("ctxy/netty:1".to_owned())
+            Some(self.tag.to_owned())
         }
         fn use_image(&mut self, image: ImageRef) {
             self.image = image;
@@ -1253,6 +1278,74 @@ mod tests {
             .unwrap();
         assert_eq!(assistants[1].image(), resolved);
         assert_eq!(assistants[0].image(), untouched);
+    }
+
+    // Catches a run using another contextaudit version's assistant image
+    // because that version's setup moved the plain tag.
+    #[tokio::test]
+    async fn assistant_images_with_a_recipe_are_found_by_label() {
+        let tag = crate::assistant::claude_code::IMAGE_TAG;
+        let recipe = crate::recipe::recipe_hash(crate::recipe::recipe_for(tag).unwrap());
+        let own = format!("sha256:{}", "2".repeat(64));
+        let other_id = format!("sha256:{}", "1".repeat(64));
+        let other = format!("sha256:{}", "c".repeat(64));
+        // A plain-tag lookup would hand back the other version's image.
+        let stale = ImageRef {
+            name: "contextaudit/claude-code".into(),
+            digest: other_id.clone(),
+        };
+        let fake = FakeBackend::new()
+            .with_local_image(tag, stale)
+            .with_recipe_image(tag, &other_id, Some(&other))
+            .with_recipe_image(
+                &crate::recipe::recipe_tag(crate::recipe::recipe_for(tag).unwrap()),
+                &own,
+                Some(&recipe),
+            );
+        let mut assistants = vec![Netty::tagged(tag)];
+        resolve_assistant_images(&mut assistants, &fake)
+            .await
+            .unwrap();
+        assert_eq!(
+            assistants[0].image(),
+            ImageRef {
+                name: "contextaudit/claude-code".into(),
+                digest: own,
+            }
+        );
+
+        // Only the other version's image: refused, never the plain tag.
+        let fake = FakeBackend::new()
+            .with_local_image(
+                tag,
+                ImageRef {
+                    name: "contextaudit/claude-code".into(),
+                    digest: other_id.clone(),
+                },
+            )
+            .with_recipe_image(tag, &other_id, Some(&other));
+        let mut assistants = vec![Netty::tagged(tag)];
+        let err = resolve_assistant_images(&mut assistants, &fake)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, RunError::Usage(_)), "{err:?}");
+        assert!(err.to_string().contains("contextaudit setup"), "{err}");
+        assert!(err.to_string().contains(tag), "{err}");
+    }
+
+    // Catches a run downloading (or failing obscurely) when the mock's image is absent.
+    #[tokio::test]
+    async fn a_missing_mock_image_is_refused_with_setup_hint() {
+        let fake = FakeBackend::new().with_missing_assistant_image();
+        let mut assistants = vec![plain()];
+        let err = prepare(&fake, &mut assistants, &[]).await.unwrap_err();
+        assert!(matches!(err, RunError::Usage(_)), "{err:?}");
+        let text = err.to_string();
+        assert!(text.contains("run `contextaudit setup`"), "{text}");
+        assert!(
+            text.contains(crate::assistant::mock::IMAGE_REFERENCE),
+            "{text}"
+        );
     }
 
     #[tokio::test]

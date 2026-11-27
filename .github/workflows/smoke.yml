@@ -1,0 +1,135 @@
+# First-run check on clean machines: install the binary the way a user would,
+# then run the commands the README tells a new user to run. No secrets are used
+# and no real assistant is called (the run uses the mock assistant).
+name: Smoke
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  linux-first-run:
+    # Has Docker but none of the project's images, so setup builds and pulls
+    # every image from scratch.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Fresh contextaudit home
+        run: echo "CONTEXTAUDIT_HOME=$RUNNER_TEMP/home" >> "$GITHUB_ENV"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Install like a user
+        run: |
+          cargo install --locked --path . --root "$RUNNER_TEMP/ca"
+          echo "$RUNNER_TEMP/ca/bin" >> "$GITHUB_PATH"
+      - name: Version and help
+        run: |
+          contextaudit --version
+          contextaudit --help
+      - name: Demo prints no debug text
+        run: |
+          contextaudit demo --plain | tee "$RUNNER_TEMP/demo.txt"
+          if grep -nE 'Interval \{|\{ estimate|Some\(|None([^[:alnum:]_]|$)' "$RUNNER_TEMP/demo.txt"; then
+            echo "::error::demo output contains Rust debug text"
+            exit 1
+          fi
+      - name: Add a pack
+        run: |
+          contextaudit pack add ./packs/information-security
+          contextaudit pack list | tee "$RUNNER_TEMP/packs.txt"
+          grep -q information-security "$RUNNER_TEMP/packs.txt"
+      - name: Setup from scratch (every assistant)
+        run: contextaudit setup
+      - name: Images present
+        run: docker image ls
+      - name: Setup again finds everything
+        run: |
+          contextaudit setup | tee "$RUNNER_TEMP/setup2.txt"
+          if grep -nE '^(Building|Pulling) ' "$RUNNER_TEMP/setup2.txt"; then
+            echo "::error::second setup rebuilt or re-pulled an image"
+            exit 1
+          fi
+          grep -q 'already built from this recipe' "$RUNNER_TEMP/setup2.txt"
+          grep -q 'Setup finished.' "$RUNNER_TEMP/setup2.txt"
+      - name: Mock run
+        run: |
+          mkdir -p "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/candidate"
+          printf 'Use parameterized queries. CTXY-SECURE\n' > "$RUNNER_TEMP/candidate/AGENTS.md"
+          status=0
+          contextaudit run --assistant mock --pack information-security \
+            --baseline "$RUNNER_TEMP/baseline" --candidate "$RUNNER_TEMP/candidate" \
+            --trials 3 --output "$RUNNER_TEMP/runs" > "$RUNNER_TEMP/run.txt" || status=$?
+          cat "$RUNNER_TEMP/run.txt"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::mock run exited with $status"
+            exit 1
+          fi
+          grep -E '^Verdict \(mock[^)]*\): (PASS|REVIEW|REGRESSION)$' "$RUNNER_TEMP/run.txt"
+          # The candidate carries the mock's marker, so its pass rate must improve.
+          grep -E '^pass_rate +better ' "$RUNNER_TEMP/run.txt"
+
+  macos-cli:
+    # No Docker on hosted macOS runners: proves the Mac binary runs and that
+    # setup fails with a helpful message instead of crashing.
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Fresh contextaudit home
+        run: echo "CONTEXTAUDIT_HOME=$RUNNER_TEMP/home" >> "$GITHUB_ENV"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Build
+        run: |
+          cargo build --locked --release
+          echo "$GITHUB_WORKSPACE/target/release" >> "$GITHUB_PATH"
+      - name: Version and help
+        run: |
+          contextaudit --version
+          contextaudit --help
+      - name: Demo prints no debug text
+        run: |
+          contextaudit demo --plain | tee "$RUNNER_TEMP/demo.txt"
+          if grep -nE 'Interval \{|\{ estimate|Some\(|None([^[:alnum:]_]|$)' "$RUNNER_TEMP/demo.txt"; then
+            echo "::error::demo output contains Rust debug text"
+            exit 1
+          fi
+      - name: Add a pack
+        run: |
+          contextaudit pack add ./packs/information-security
+          contextaudit pack list | tee "$RUNNER_TEMP/packs.txt"
+          grep -q information-security "$RUNNER_TEMP/packs.txt"
+      - name: Setup without Docker fails helpfully
+        run: |
+          status=0
+          contextaudit setup > "$RUNNER_TEMP/setup.txt" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/setup.txt"
+          if [ "$status" -eq 0 ]; then
+            echo "::error::setup succeeded without Docker"
+            exit 1
+          fi
+          grep -q 'needs Docker' "$RUNNER_TEMP/setup.txt"

@@ -97,6 +97,7 @@ pub struct FakeBackend {
     local_model: bool,
     local_context: Option<u64>,
     images_missing: bool,
+    assistant_image_missing: bool,
 }
 
 impl Default for FakeBackend {
@@ -115,6 +116,7 @@ impl FakeBackend {
             local_model: false,
             local_context: Some(32768),
             images_missing: false,
+            assistant_image_missing: false,
         }
     }
 
@@ -150,7 +152,8 @@ impl FakeBackend {
         self
     }
 
-    /// Makes `resolve_recipe_image(tag, ..)` find an image with this ID and label.
+    /// Makes `resolve_recipe_image(tag, ..)` find an image with this ID and
+    /// label, and lists it for label lookups of other tags in its repository.
     pub fn with_recipe_image(self, tag: &str, id: &str, label: Option<&str>) -> Self {
         self.lock()
             .recipe_images
@@ -161,6 +164,13 @@ impl FakeBackend {
     /// Makes `prepare_evaluation` report a missing image.
     pub fn with_missing_images(mut self) -> Self {
         self.images_missing = true;
+        self
+    }
+
+    /// Makes `prepare_image` report the assistant's image missing, as Docker
+    /// does instead of pulling it.
+    pub fn with_missing_assistant_image(mut self) -> Self {
+        self.assistant_image_missing = true;
         self
     }
 
@@ -242,13 +252,20 @@ impl Backend for FakeBackend {
         name: &str,
         recipe: &str,
     ) -> Result<ImageRef, BackendError> {
-        let (id, label) = self
-            .lock()
-            .recipe_images
+        let images = self.lock().recipe_images.clone();
+        let tagged = images
             .get(name)
-            .cloned()
-            .ok_or_else(|| BackendError::RecipeImageMissing(name.to_owned()))?;
-        super::verify_recipe_image(name, recipe, Some(&id), label.as_deref())
+            .map(|(id, label)| (id.as_str(), label.as_deref()));
+        let listed: Vec<super::ListedImage> = images
+            .iter()
+            .map(|(tag, (id, label))| super::ListedImage {
+                id: id.clone(),
+                repo_tags: vec![tag.clone()],
+                label: label.clone(),
+                created: 0,
+            })
+            .collect();
+        super::select_recipe_image(name, recipe, tagged, &listed)
     }
 
     async fn evaluate(
@@ -292,6 +309,9 @@ impl Backend for FakeBackend {
         self.lock()
             .calls
             .push(FakeCall::PrepareImage(image.clone()));
+        if self.assistant_image_missing {
+            return Err(BackendError::ImageMissing(image.pinned_reference()?));
+        }
         Ok(())
     }
 

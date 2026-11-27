@@ -12,6 +12,8 @@ use crate::verdict::{Counts, MeasureResult, PairSummary, Verdict, change_name};
 
 /// Maximum UTF-8 bytes in the displayed error reason, including any ellipsis.
 const ERROR_REASON_BYTES: usize = 1024;
+/// Column header above [`measure_line`] rows.
+pub(crate) const MEASURE_HEADER: &str = "measure  change  estimate  interval  margin";
 
 /// Writes one line per finished trial and, at the end, the comparison
 /// tables and verdicts.
@@ -98,7 +100,7 @@ impl<W: Write> PlainRenderer<W> {
             "{label}: candidate vs baseline, {} usable pairs",
             c.n_pairs
         )?;
-        writeln!(self.out, "measure  change  estimate  interval  margin")?;
+        writeln!(self.out, "{MEASURE_HEADER}")?;
         for (id, m) in &c.measures {
             writeln!(self.out, "{}", measure_line(*id, m))?;
         }
@@ -109,12 +111,11 @@ impl<W: Write> PlainRenderer<W> {
         if !moved {
             writeln!(self.out, "No reliable difference detected")?;
         }
-        let verdict = match pair.verdict {
-            Verdict::Pass => "PASS",
-            Verdict::Review => "REVIEW",
-            Verdict::Regression => "REGRESSION",
-        };
-        writeln!(self.out, "Verdict ({label}): {verdict}")?;
+        writeln!(
+            self.out,
+            "Verdict ({label}): {}",
+            verdict_name(pair.verdict)
+        )?;
         for reason in &pair.reasons {
             writeln!(self.out, "  {reason}")?;
         }
@@ -142,12 +143,26 @@ fn bounded_reason(text: &str) -> String {
     reason
 }
 
-fn trial_line(done: usize, total: usize, r: &TrialRecord) -> String {
-    let variant = match r.variant {
+/// Uppercase verdict, as written on `Verdict (...)` lines.
+pub(crate) fn verdict_name(v: Verdict) -> &'static str {
+    match v {
+        Verdict::Pass => "PASS",
+        Verdict::Review => "REVIEW",
+        Verdict::Regression => "REGRESSION",
+    }
+}
+
+/// Lowercase variant name, matching the variant folder flags.
+pub(crate) fn variant_name(v: Variant) -> &'static str {
+    match v {
         Variant::None => "none",
         Variant::Baseline => "baseline",
         Variant::Candidate => "candidate",
-    };
+    }
+}
+
+fn trial_line(done: usize, total: usize, r: &TrialRecord) -> String {
+    let variant = variant_name(r.variant);
     let outcome = match r.outcome {
         Outcome::Pass => "PASS",
         Outcome::Fail => "FAIL",
@@ -190,7 +205,7 @@ fn counts_line(c: &Counts) -> String {
 
 /// `name  change  estimate  [low, high]  margin`. Pass rate is in
 /// percentage points, every other measure in percent relative change.
-fn measure_line(id: MeasureId, m: &MeasureResult) -> String {
+pub(crate) fn measure_line(id: MeasureId, m: &MeasureResult) -> String {
     let unit = if id == MeasureId::PassRate { "pp" } else { "%" };
     let (estimate, interval) = match m.interval {
         Some(Interval {

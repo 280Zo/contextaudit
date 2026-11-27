@@ -81,13 +81,14 @@ impl DashboardState {
                 ..
             }) => {
                 self.current_trial = Some(Self::display_text(&format!(
-                    "{} / {} / {} / {variant:?} / {trial_index}",
+                    "{} / {} / {} / {} / {trial_index}",
                     Self::display_text(assistant),
                     model
                         .as_deref()
                         .map(Self::display_text)
                         .unwrap_or_else(|| "unspecified".into()),
-                    Self::display_text(scenario_id)
+                    Self::display_text(scenario_id),
+                    crate::render::plain::variant_name(*variant),
                 )));
                 self.checks.clear();
                 self.reason = None;
@@ -110,9 +111,9 @@ impl DashboardState {
                     .take(100)
                     .map(|check| {
                         Self::display_text(&format!(
-                            "{}: {:?} — {}",
+                            "{}: {} — {}",
                             Self::display_text(&check.name),
-                            check.status,
+                            check.status.name(),
                             check
                                 .detail
                                 .as_deref()

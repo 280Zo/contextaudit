@@ -9,14 +9,15 @@ use crate::backend::docker::DockerBackend;
 use crate::cli::{SetupArgs, SetupAssistant};
 use crate::error::{BackendError, RunError};
 use crate::pack::installed::InstalledPack;
-use crate::recipe::{Recipe, recipe_for, recipe_hash};
+use crate::recipe::{Recipe, recipe_for, recipe_hash, recipe_tag};
 
 const NODE_CANDIDATE: &str = "contextaudit/node-candidate:1";
 
 /// One thing setup does.
 #[derive(Debug)]
 pub enum SetupStep {
-    /// Build this recipe, unless its tag already carries the recipe's label.
+    /// Build this recipe, tagged with both [`crate::recipe::build_tags`],
+    /// unless an image of its repository already carries the recipe's label.
     Build(&'static Recipe),
     /// Pull this image, pinned by digest, unless it is already present. `pack`
     /// names the installed pack that asked for it, if one did.
@@ -31,8 +32,9 @@ pub struct PackImage {
 }
 
 /// The steps for `args`: a build for each chosen assistant (both when none is
-/// chosen) and for the Node candidate image, then a pull of the relay image and
-/// of every digest-pinned image in `pack_images`, each once, in order.
+/// chosen) and for the Node candidate image, then a pull of the relay image,
+/// the mock assistant's image and every digest-pinned image in `pack_images`,
+/// each once, in order.
 pub fn plan(args: &SetupArgs, pack_images: &[PackImage]) -> Vec<SetupStep> {
     let wanted = |assistant| args.assistants.is_empty() || args.assistants.contains(&assistant);
     let mut tags = Vec::new();
@@ -48,7 +50,12 @@ pub fn plan(args: &SetupArgs, pack_images: &[PackImage]) -> Vec<SetupStep> {
         .filter_map(recipe_for)
         .map(SetupStep::Build)
         .collect();
-    let wanted_pulls = std::iter::once((crate::network::RELAY_IMAGE, None)).chain(
+    let wanted_pulls = [
+        (crate::network::RELAY_IMAGE, None),
+        (crate::assistant::mock::IMAGE_REFERENCE, None),
+    ]
+    .into_iter()
+    .chain(
         pack_images
             .iter()
             .map(|needed| (needed.image.as_str(), Some(needed.pack.as_str()))),
@@ -146,8 +153,11 @@ pub async fn run(args: &SetupArgs, out: &mut dyn Write) -> Result<(), RunError> 
     say(out, "Setup finished.")
 }
 
-/// Builds `recipe` unless its tag already carries the right label, then
-/// confirms the label on what was built.
+/// Builds `recipe` unless an image of its repository already carries the
+/// right label (found the way runs find it), then confirms the label on what
+/// was built. Builds get both [`crate::recipe::build_tags`]; an image found
+/// already built gets the recipe tag too, so other versions' setups cannot
+/// hide it, and the plain tag is pointed back at it when it was found by label.
 async fn build(
     docker: &DockerBackend,
     recipe: &Recipe,
@@ -155,11 +165,25 @@ async fn build(
 ) -> Result<(), RunError> {
     let hash = recipe_hash(recipe);
     match docker.resolve_recipe_image(recipe.image, &hash).await {
-        Ok(_) => {
-            return say(
+        Ok(found) => {
+            docker.tag_recipe_image(recipe, &found.digest).await?;
+            say(
                 out,
-                &format!("{} is already built from this recipe", recipe.image),
-            );
+                &format!(
+                    "{} is already built from this recipe (also tagged {})",
+                    recipe.image,
+                    recipe_tag(recipe)
+                ),
+            )?;
+            let plain = docker.local_image_id(recipe.image).await?;
+            if plain_tag_moved(plain.as_deref(), &found.digest) {
+                docker.tag_local_image(&found.digest, recipe.image).await?;
+                say(
+                    out,
+                    &format!("Pointed {} back at this version's image", recipe.image),
+                )?;
+            }
+            return Ok(());
         }
         Err(BackendError::RecipeImageMissing(_) | BackendError::RecipeMismatch { .. }) => {}
         Err(error) => return Err(error.into()),
@@ -170,7 +194,20 @@ async fn build(
     )?;
     docker.build_recipe(recipe).await?;
     docker.resolve_recipe_image(recipe.image, &hash).await?;
-    say(out, &format!("Built {}", recipe.image))
+    say(
+        out,
+        &format!(
+            "Built {} (also tagged {})",
+            recipe.image,
+            recipe_tag(recipe)
+        ),
+    )
+}
+
+/// Whether the plain tag (pointing at `plain`, if anywhere) must be moved to
+/// `found`, the image this version's recipe label lookup chose.
+fn plain_tag_moved(plain: Option<&str>, found: &str) -> bool {
+    plain != Some(found)
 }
 
 fn say(out: &mut dyn Write, line: &str) -> Result<(), RunError> {
@@ -196,6 +233,17 @@ mod tests {
             commit: None,
             added: String::new(),
         }
+    }
+
+    // Catches setup leaving the plain tag on another version's image after
+    // finding its own by label, or re-tagging when nothing moved.
+    #[test]
+    fn plain_tag_is_repointed_only_when_it_moved() {
+        let own = format!("sha256:{}", "2".repeat(64));
+        let other = format!("sha256:{}", "1".repeat(64));
+        assert!(!plain_tag_moved(Some(&own), &own));
+        assert!(plain_tag_moved(Some(&other), &own));
+        assert!(plain_tag_moved(None, &own));
     }
 
     // Catches setup skipping the images an installed pack's checks need.

@@ -65,7 +65,7 @@ fn piped_demo_uses_plain_output_without_creating_files() {
     let result = bin().current_dir(dir.path()).arg("demo").assert().success();
     let text = String::from_utf8(result.get_output().stdout.clone()).unwrap();
     assert!(text.contains("final: 36 finished / 36 scheduled"));
-    assert!(text.contains("comparison: Pass"));
+    assert!(text.contains("comparison: PASS"));
     assert!(text.lines().all(|line| line.starts_with(BANNER)));
     assert!(!text.contains('\u{1b}'));
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
@@ -78,7 +78,79 @@ fn synthetic_regression_is_a_successful_demo_not_exit_three() {
         .args(["demo", "--plain", "--case", "regression"])
         .assert()
         .success()
-        .stdout(contains("comparison: Regression"));
+        .stdout(contains("comparison: REGRESSION"));
+}
+
+// Catches Rust debug formatting of domain types leaking into user-facing demo output.
+#[test]
+fn plain_demo_output_has_no_debug_text_for_any_case() {
+    for case in DemoCase::ALL {
+        let result = bin()
+            .args(["demo", "--plain", "--case", case.as_str()])
+            .assert()
+            .success();
+        let text = String::from_utf8(result.get_output().stdout.clone()).unwrap();
+        for leak in [
+            "Interval {",
+            "{ estimate",
+            "Some(",
+            "Candidate vs",
+            "Baseline vs",
+            ": Pass\n",
+            ": Review\n",
+            ": Regression\n",
+            ": Better",
+            ": Same",
+            ": Worse",
+            ": Absent",
+            ": Inconclusive",
+            ": Pass —",
+            ": Fail —",
+            ": Unscored —",
+            "/ None /",
+            "/ Baseline /",
+            "/ Candidate /",
+        ] {
+            assert!(
+                !text.contains(leak),
+                "{} output contains {leak:?}:\n{text}",
+                case.as_str()
+            );
+        }
+        if text.contains("usable pairs") {
+            assert!(
+                text.contains("measure  change  estimate  interval  margin"),
+                "{}: {text}",
+                case.as_str()
+            );
+        }
+    }
+    let improvement = bin()
+        .args(["demo", "--plain"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let improvement = String::from_utf8(improvement).unwrap();
+    assert!(
+        improvement.contains(&format!(
+            "{BANNER} | pass_rate  better  +50.0pp  [+25.0pp, +75.0pp]"
+        )),
+        "{improvement}"
+    );
+    assert!(
+        improvement.contains(&format!("{BANNER} | time  same  +0.0%  [+0.0%, +0.0%]")),
+        "{improvement}"
+    );
+    assert!(improvement.contains(&format!(
+        "{BANNER} | candidate vs baseline: 12 usable pairs"
+    )));
+    assert!(improvement.contains(": pass — "), "{improvement}");
+    assert!(
+        improvement.contains(" / candidate / ") || improvement.contains(" / baseline / "),
+        "{improvement}"
+    );
 }
 
 // Catches ignoring export write errors or leaking raw I/O details on failure.

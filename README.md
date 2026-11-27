@@ -29,10 +29,12 @@ cargo install contextaudit
 
 `cargo install` builds from source and needs a Rust toolchain. Release archives with checksums are on the [releases page](https://github.com/280Zo/contextaudit/releases).
 
-**macOS** builds but has not yet been tested with a real run. Two differences from Linux:
+**macOS**: CI builds the Mac binary and runs its CLI, demo and `pack add` on every change, but nobody has done a real Docker run on a Mac yet. Two differences from Linux:
 
 - Docker Desktop must expose `/var/run/docker.sock` (its default). If it doesn't, set `DOCKER_HOST=unix://$HOME/.docker/run/docker.sock`.
 - Claude Code keeps its login in the macOS Keychain, which contextaudit can't read. Set `ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` to a token from `claude setup-token`.
+
+Report a Mac run: if you have a Mac with Docker Desktop, [docs/macos-check.md](docs/macos-check.md) lists the steps and what to send back.
 
 To install from a clone of this repository instead:
 
@@ -47,6 +49,8 @@ contextaudit setup
 ```
 
 `setup` builds the assistant and checker images from recipes inside the program and pulls the base images they are pinned to. It needs Docker and network access, and it is safe to run again. Add `--assistant claude-code` or `--assistant opencode` to build only that assistant's image. Runs never download anything; if an image is missing, the run stops and tells you to run `setup`.
+
+Different contextaudit versions can share a machine. Each build is tagged twice: with its plain name, such as `contextaudit/node-candidate:1`, and with a tag for its exact recipe, such as `contextaudit/node-candidate:r-1a2b3c4d5e6f`. Runs pick the assistant and test-runner images by their recipe label, not by the plain tag, so if another version's `setup` moves the plain tag, each version still runs its own images. Running `setup` again moves the plain tag back to this version's image.
 
 ## Add a pack
 
@@ -85,7 +89,7 @@ Each trial prints one progress line. At the end you get a table comparing the ca
 ```sh
 contextaudit pack add ./packs/information-security
 contextaudit setup
-contextaudit run --assistant mock --pack information-security --baseline <dir> --candidate <dir> --trials 2
+contextaudit run --assistant mock --pack information-security --baseline <dir> --candidate <dir> --trials 3
 ```
 
 The mock gives the safe answer only when the variant's `AGENTS.md` contains the marker `CTXY-SECURE`, and the unsafe answer otherwise. Real context files almost never contain it, so the run will report no reliable difference between them. That says nothing about your files. Add `CTXY-SECURE` to the candidate's `AGENTS.md` to see the mock report an improvement. `--backend local` is refused for this pack, because its checks only run in Docker.

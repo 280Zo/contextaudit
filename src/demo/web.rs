@@ -55,9 +55,9 @@ fn frame(state: &DashboardState) -> Value {
     let trial = state.current_trial().map(str::to_owned).or_else(|| {
         state.records().last().map(|r| {
             DashboardState::display_text(&format!(
-                "{} · {:?} · repeat {}",
+                "{} · {} · repeat {}",
                 r.scenario_id,
-                r.variant,
+                crate::render::plain::variant_name(r.variant),
                 r.trial_index + 1,
             ))
         })

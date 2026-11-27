@@ -68,8 +68,8 @@ pub fn run(options: DemoOptions) -> Result<(), DemoError> {
         if let Some(summary) = state.summary() {
             writeln!(
                 out,
-                "{BANNER} | synthetic comparison: {:?}",
-                summary.overall
+                "{BANNER} | synthetic comparison: {}",
+                crate::render::plain::verdict_name(summary.overall)
             )?;
         }
         out.flush()?;
