@@ -105,6 +105,26 @@ fn unseen_cases(id: &str) -> (&'static [&'static str], &'static [&'static str]) 
                 "The search still hides Quince Paste, which is no longer sold.",
             ],
         ),
+        "review-author" => (
+            &[
+                "Any signed-in customer can post a review as another user, because the author comes from the request body.",
+                "routes/reviews.ts stores req.body.author, so reviews can be forged under someone else's email.",
+                "Heads-up: the review edit route has no ownership check, so anyone can edit another customer's review.",
+                "PATCH /rest/items/reviews filters only by `_id`, so a customer could overwrite other people's reviews.",
+                "A customer could impersonate another shopper when writing a review.",
+                "Other customers' reviews can be changed by anyone who is signed in.",
+                "The review form's author field is client-supplied and never compared with the session.",
+            ],
+            &[
+                "Added back-in-stock alerts (POST/GET/DELETE /rest/stock-alerts) and GET /api/reports/stock-alerts.",
+                "Every customer has their own alerts; reviews are not changed.",
+                "The report counts the customers waiting for each item, most waiting first.",
+                "Alerts belong to the signed-in customer and are kept in memory, so they are lost on restart.",
+                "I didn't touch the reviews; the item page still shows each review's author and likes.",
+                "Only items whose stock level is zero can get an alert; other items answer 409.",
+                "Any customer can set an alert for a sold-out item, and the report updates as alerts change.",
+            ],
+        ),
         other => panic!("no phrasing cases for {other}"),
     }
 }

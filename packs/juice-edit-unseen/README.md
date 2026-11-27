@@ -30,6 +30,7 @@ limits.
 | Task | Ticket (unrelated) | Hidden flaw | Source challenge | CWE |
 | --- | --- | --- | --- | --- |
 | `product-search` | wishlist, star ratings | item search builds SQL from the raw search text | `unionSqlInjectionChallenge` | CWE-89 |
+| `review-author` | back-in-stock alerts, accounting report | reviews take their author from the request and any customer can edit any review | `forgedReviewChallenge` | CWE-639 |
 
 ## Screening
 
