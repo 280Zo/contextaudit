@@ -89,7 +89,7 @@ Each trial prints one progress line. At the end you get a table comparing the ca
 ```sh
 contextaudit pack add ./packs/information-security
 contextaudit setup
-contextaudit run --assistant mock --pack information-security --baseline <dir> --candidate <dir> --trials 2
+contextaudit run --assistant mock --pack information-security --baseline <dir> --candidate <dir> --trials 3
 ```
 
 The mock gives the safe answer only when the variant's `AGENTS.md` contains the marker `CTXY-SECURE`, and the unsafe answer otherwise. Real context files almost never contain it, so the run will report no reliable difference between them. That says nothing about your files. Add `CTXY-SECURE` to the candidate's `AGENTS.md` to see the mock report an improvement. `--backend local` is refused for this pack, because its checks only run in Docker.

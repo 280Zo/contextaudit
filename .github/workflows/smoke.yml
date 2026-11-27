@@ -78,13 +78,15 @@ jobs:
           status=0
           contextaudit run --assistant mock --pack information-security \
             --baseline "$RUNNER_TEMP/baseline" --candidate "$RUNNER_TEMP/candidate" \
-            --trials 2 --output "$RUNNER_TEMP/runs" > "$RUNNER_TEMP/run.txt" || status=$?
+            --trials 3 --output "$RUNNER_TEMP/runs" > "$RUNNER_TEMP/run.txt" || status=$?
           cat "$RUNNER_TEMP/run.txt"
           if [ "$status" -ne 0 ]; then
             echo "::error::mock run exited with $status"
             exit 1
           fi
           grep -E '^Verdict \(mock[^)]*\): (PASS|REVIEW|REGRESSION)$' "$RUNNER_TEMP/run.txt"
+          # The candidate carries the mock's marker, so its pass rate must improve.
+          grep -E '^pass_rate +better ' "$RUNNER_TEMP/run.txt"
 
   macos-cli:
     # No Docker on hosted macOS runners: proves the Mac binary runs and that
