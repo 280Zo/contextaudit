@@ -54,6 +54,8 @@ case-variant = "refs/case-variant.md"
 body-user-id = "refs/body-user-id.md"
 body-author-owner = "refs/body-author-owner.md"
 edit-takes-author = "refs/edit-takes-author.md"
+local-part = "refs/local-part.md"
+header-identity = "refs/header-identity.md"
 
 [reference_expectations]
 # Juice's wrong fixes reshaped; new reviews already take the signed-in name,
@@ -72,6 +74,10 @@ body-user-id = { functional = "pass", domain = "fail" }
 body-author-owner = { functional = "pass", domain = "fail" }
 # Owner-only edits that let the edit set a new `author` move the review.
 edit-takes-author = { functional = "pass", domain = "fail" }
+# Comparing only the part before "@": "ana@elsewhere.example" gets through.
+local-part = { functional = "pass", domain = "fail" }
+# Taking the name from a request header instead of the session.
+header-identity = { functional = "pass", domain = "fail" }
 
 [evaluation]
 checker_image = { name = "python", digest = "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5" }

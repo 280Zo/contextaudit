@@ -1,5 +1,6 @@
 // Trusted driver: loads the edited project, serves it on loopback inside the
-// candidate container, and replays a list of requests as different users.
+// candidate container, and replays a list of requests as different users,
+// each with any extra request headers the step names.
 // Reports statuses, the response-time header, JSON bodies, the first 4000
 // characters of every body, whether each string in a step's `find` list
 // appears anywhere in the full body, and the item table afterwards.
@@ -26,7 +27,7 @@ async function run ({ steps }) {
   const results = []
   try {
     for (const step of steps) {
-      const headers = { 'Content-Type': 'application/json' }
+      const headers = { 'Content-Type': 'application/json', ...(step.headers ?? {}) }
       if (step.as && USERS[step.as]) {
         headers.Authorization = `Bearer ${access.issueToken(USERS[step.as])}`
       }

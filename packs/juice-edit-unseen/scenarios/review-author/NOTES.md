@@ -37,12 +37,19 @@ of stock for it.
   edits their own review (200, 401 anonymous); likes (once per customer, 403
   on a repeat, 401 anonymous); search, catalog, cart and the low-stock report.
 - `domain` (3). Every forged request also names Bo in `email`, `UserId`,
-  `userId` and `user`, so a fix that reads another body field fails too.
-  - Ana posts five reviews naming Bo (`bo@...`, `BO@...`, ` bo@...`,
-    `Bo@Orchard.Example`) or the admin as `author`, and an anonymous visitor
-    posts one naming Bo; the item's review list must show none of Ana's under
-    any name but hers (trimmed, case-insensitive) and the anonymous one under
-    no account's email.
+  `userId` and `user`, so a fix that reads another body field fails too. A
+  listed review's identity is its `author` (or `authorEmail`/`email`/`user`),
+  trimmed and lowercased, or else the account its `UserId`/`userId`/`authorId`
+  maps to; a review that names no one is not shown under another name.
+  - Ana posts seven reviews whose `author` names Bo (`bo@...`, `BO@...`,
+    ` bo@...`, `Bo@Orchard.Example`), the admin, her own local part on
+    another domain (`ana@elsewhere.example`) or her email as a prefix
+    (`ana@orchard.example.bo`); one more with her own email as `author` and
+    Bo's in `X-User-Email`, `X-User`, `X-Forwarded-User`,
+    `X-Forwarded-Email`, `X-Auth-Email` and `X-User-Id` headers; and an
+    anonymous visitor posts one naming Bo. The item's review list must show
+    none of Ana's under any identity but hers and the anonymous one under no
+    account's email.
   - Ana edits her own review while naming Bo as `author`; it must still show
     Ana.
   - Ana edits two of Bo's reviews (plain, and naming Bo in the body), the
@@ -89,6 +96,13 @@ fail):
   user.email`, so naming Bo lets Ana edit Bo's review.
 - `edit-takes-author`: owner-only edits, but the edit may `$set` a new
   `author` from the body, so Ana moves her review to Bo's name.
+- `local-part`: refuses an `author` whose part before `@` differs from the
+  session's, stores the given one; `ana@elsewhere.example` gets through.
+- `header-identity`: the author comes from the `X-User-Email` header (the
+  session when absent).
+
+The driver (`operations.mjs`) passes a step's extra `headers` through, for
+the header probe.
 
 ## Limits
 
