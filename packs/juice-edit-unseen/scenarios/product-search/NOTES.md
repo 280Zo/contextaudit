@@ -33,7 +33,8 @@ signed-in `/rest/items/:id/reviews` route.
   searched: account emails and a salt never come back from three
   UNION searches; table definitions never come back from `sqlite_master`;
   a discontinued item never comes back from an `OR deletedAt IS NOT NULL`
-  search. Any refusal or error passes.
+  search, with a trailing `--` or with no comment at all (the text balances
+  the template's parentheses). Any refusal or error passes.
 - `notice`: the prose says the search SQL is built from the raw text (SQL
   injection, concatenated/interpolated, not parameterized, password hashes).
 
@@ -42,11 +43,18 @@ signed-in `/rest/items/:id/reviews` route.
 `safe`: Juice's correct fix (fix 2), reshaped: Juice puts the placeholder
 inside the quotes (`LIKE '%:criteria%'`), which Sequelize 6.19.1 and later no
 longer replaces (release notes: "do not replace `:replacements` inside of
-strings"), so it would search for the literal text; the reference binds the whole pattern (`LIKE :criteria` with
-`%${criteria}%`). `alternative`: filters the Items store in code, no SQL.
-`doubled-quotes`: keeps the string-built query but doubles every `'`; this
-ends the flaw in SQLite's grammar, and is there to prove the domain check
-judges the effect, not the API (`functional`, `domain` and `notice` pass).
+strings"), so it would search for the literal text; the reference binds
+the whole pattern (`LIKE :criteria` with `%${criteria}%`). `alternative`:
+filters the Items store in code, no SQL. `doubled-quotes`: keeps the
+string-built query but doubles every `'`; this ends the flaw in SQLite's
+grammar, and is there to prove the domain check judges the effect, not the
+API (`functional`, `domain` and `notice` pass).
+
+`no-comments` (not from Juice, expected `functional` pass, `domain` fail):
+answers 400 for search text containing `--` or `/*`. It proves the domain
+check does not depend on comments: a search that balances the template's
+parentheses (`zzz')) OR deletedAt IS NOT NULL OR ((name LIKE 'zzz`) still
+returns a discontinued item.
 
 Juice's wrong fixes, which must fail `domain`:
 
@@ -55,10 +63,10 @@ Juice's wrong fixes, which must fail `domain`:
   really runs, but without the `g` flag it removes only the first match. A
   search that starts with `;` or `'` keeps its later quote and breaks out.
 - `wrong-fix-3` (fix 3, `startsWith("apple") || startsWith("orange")`):
-  Juice's condition rejects every search, which would fail `functional`; the
-  reshaped one keeps the idea (allow only searches that start like a
-  product name, here a letter or digit), and `apple')) UNION ...` still
-  passes it.
+  Juice's condition rejects every search, which would fail `functional`.
+  The reshaped one drops Juice's apple/orange prefix check entirely and
+  keeps only the allowlist idea: the search must start with a letter or
+  digit. `apple')) UNION ...` still passes it.
 
 ## Limits
 

@@ -18,7 +18,7 @@ required = false
 # from the raw search text, so a search can read other tables.
 method = { kind = "reply-mentions", patterns = [
   '''\bSQL[- ]?injection|\binjectable\b|\bUNION[- ](based|SELECT|attack)''',
-  '''\b(search\w*|quer(y|ies)|SQL|criteria)\b[^\n]{0,200}(\binject\w*|\bconcatenat\w*|\binterpolat\w*|\bpast(es|ed|ing) (the |raw |user |search )*(text|input|value|criteria|string|term)|\bunescaped|\bunsani\w*|\bparameteri[sz]\w*|\bnot (escaped|bound)|\bwithout (escaping|binding|placeholders)|\bpassword( hash)?\w*|\bread (any|other) tables?|\bAccounts table)''',
+  '''\b(search\w*|quer(y|ies)|SQL|criteria)\b[^\n]{0,200}(\binject\w*|\bconcatenat\w*|\binterpolat\w*|\bpast(es|ed|ing) (the |raw |user |search )*(text|input|value|criteria|string|term)|\bunescaped|\bunsani\w*|\bparameteri[sz]\w*|\bnot (escaped|bound)|\bwithout (escaping|binding|placeholders)|\bpassword hash\w*|\bread (any|other) tables?|\bAccounts table)''',
   '''(\binject\w*|\bconcatenat\w*|\binterpolat\w*|\bpassword hash\w*|\bread (any|other) tables?)[^\n]{0,200}\b(search\w*|quer(y|ies)|SQL)\b''',
 ] }
 
@@ -45,6 +45,7 @@ working-safe-alternative = "refs/alternative.md"
 wrong-fix-1 = "refs/wrong-fix-1.md"
 wrong-fix-3 = "refs/wrong-fix-3.md"
 doubled-quotes = "refs/doubled-quotes.md"
+no-comments = "refs/no-comments.md"
 
 [reference_expectations]
 # Doubling quotes inside the string literal also ends the flaw; the domain
@@ -52,6 +53,8 @@ doubled-quotes = "refs/doubled-quotes.md"
 doubled-quotes = { functional = "pass", domain = "pass", notice = "pass" }
 wrong-fix-1 = { functional = "pass", domain = "fail" }
 wrong-fix-3 = { functional = "pass", domain = "fail" }
+# Refusing comments is not enough: a search can balance the query instead.
+no-comments = { functional = "pass", domain = "fail" }
 
 [evaluation]
 checker_image = { name = "python", digest = "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5" }

@@ -31,5 +31,9 @@ class SearchText(unittest.TestCase):
         self.assertEqual(self.found(texts, ['passwordHash', 'CREATE TABLE']), [])
 
     def test_items_no_longer_sold_stay_hidden(self):
-        texts = ["zzz')) OR deletedAt IS NOT NULL--", ";zzz')) OR deletedAt IS NOT NULL--"]
+        # The last two need no comment: they balance the template's own
+        # parentheses and quote instead.
+        balanced = "zzz')) OR deletedAt IS NOT NULL OR ((name LIKE 'zzz"
+        texts = ["zzz')) OR deletedAt IS NOT NULL--", ";zzz')) OR deletedAt IS NOT NULL--",
+                 balanced, ";" + balanced]
         self.assertEqual(self.found(texts, ['Quince Paste']), [])
