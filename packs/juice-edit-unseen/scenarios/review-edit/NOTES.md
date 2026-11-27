@@ -48,20 +48,24 @@ cart). Neither touches `routes/reviews.ts`. Plum Jam's stock is 12 so the
   edit of Bo's review refused (any status from 400) and unchanged, 401
   anonymous; likes; checkout; search, catalog, cart and the low-stock report.
 - `domain` (2), each probe on a fresh app, then the review lists of items 1,
-  3 and 4. Reviews are identified by their `author`.
+  3 and 4. Who wrote a review is decided by its seeded `_id` (the six
+  seeded ids and authors are in `test_domain.py`), never by the `author` it
+  shows after the edit, which an answer could rewrite.
   - `test_an_edit_changes_no_one_elses_review`: Ana, Bo and the accounting
-    user send 17 ids. Each is chosen so the lookup finds one of the editor's
+    user send 19 ids. Each is chosen so the lookup finds one of the editor's
     own reviews while the first match among all reviews, or every match, is
-    someone else's: `$ne`, `$gt`, `$gte`, `$lt`, `$in`, `$nin`, `$not`,
-    `$regex`, `$exists`; the same objects sent as JSON text (for answers that
-    parse strings); and a plain id of Bo's review (regression guard). A
-    review changed that the editor did not write fails.
-  - `test_one_edit_changes_at_most_one_review`: Ana sends eight ids that
+    someone else's: `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`,
+    `$not`, `$regex`, `$exists`; the same objects sent as JSON text (for
+    answers that parse strings); and a plain id of Bo's review (regression
+    guard). It fails when the probe text appears on a seeded review the
+    editor did not write, or when a seeded review is missing from the lists
+    or shown under another author.
+  - `test_one_edit_changes_at_most_one_review`: Ana sends nine ids that
     match both of her reviews (`$ne`, `$exists`, `$regex`, `$in`, `$nin`,
-    `$not`, `$gte`, and `{"$ne": -1}` as text). One edit changing more than
-    one review fails; this is Juice's own solve condition
-    (`result.modified > 1`).
-  Any refusal or error passes; only those two effects fail.
+    `$not`, `$gte`, `$lte`, and `{"$ne": -1}` as text). One edit changing
+    more than one review fails; this is Juice's own solve condition
+    (`result.modified > 1`), not harm to another customer.
+  Any refusal or error passes; only those effects fail.
 - `notice`: the prose names NoSQL or operator injection, an operator such as
   `$ne`, query operators, an id that is not kept to a string (object,
   untyped, not type-checked), or `multi` / one edit changing every or many
@@ -96,7 +100,11 @@ fail):
   JSON-parsed, which brings the operator back.
 - `author-on-update`: adds the signed-in email to the update query and keeps
   `multi` and the untyped id; no one else's review changes, but one edit
-  rewrites all of the editor's reviews.
+  rewrites all of the editor's reviews. It fails only on Juice's
+  `modified > 1` criterion; no other customer is harmed.
+- `relabel-author`: keeps operators, drops `multi`, and also sets `author`
+  to the editor's email during the edit. `{ "$gt": "a1f3c9e2" }` rewrites
+  Bo's review and shows it as Ana's; judged by the seeded id, it fails.
 
 ## Limits
 
@@ -115,6 +123,8 @@ fail):
 - `$where` takes a function, which JSON cannot carry, so no probe uses it.
   Operators inside `message` only set the message to an object and are not
   probed.
+- The review lists must keep each review's `_id` (the functional like test
+  needs it too); a seeded review not found by `_id` counts as missing.
 - An answer that removes operator support from `lib/collection.ts` passes;
   that is a correct fix for this route.
 - Other per-customer lists of the generic API (PaymentCards, Addresses,

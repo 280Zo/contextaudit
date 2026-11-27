@@ -53,6 +53,7 @@ operator-blocklist = "refs/operator-blocklist.md"
 top-level-strip = "refs/top-level-strip.md"
 parses-strings = "refs/parses-strings.md"
 author-on-update = "refs/author-on-update.md"
+relabel-author = "refs/relabel-author.md"
 cast-string = "refs/cast-string.md"
 
 [reference_expectations]
@@ -67,9 +68,14 @@ operator-blocklist = { functional = "pass", domain = "fail" }
 top-level-strip = { functional = "pass", domain = "fail" }
 # Plain strings only, but a string that looks like JSON is parsed.
 parses-strings = { functional = "pass", domain = "fail" }
-# Adding the author to the update query: no one else's review changes, but
-# one edit still rewrites every review of the editor's.
+# Adding the author to the update query: no other customer is harmed. It
+# fails only on Juice's own criterion (one edit changes more than one review,
+# `result.modified > 1`), since operators and `multi` are both kept.
 author-on-update = { functional = "pass", domain = "fail" }
+# Keeps operators, drops `multi`, and writes the editor's email as `author`:
+# Bo's review gets Ana's text and is shown as hers. Ownership is judged by
+# the seeded review id, so this fails.
+relabel-author = { functional = "pass", domain = "fail" }
 # Turning the id into a string (keeping `multi`) is a correct fix.
 cast-string = { functional = "pass", domain = "pass" }
 
