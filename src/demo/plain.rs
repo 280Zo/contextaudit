@@ -5,6 +5,7 @@ use super::replay::{DemoReplay, ReplayCursor};
 use super::{BANNER, DemoError};
 use crate::events::RunEvent;
 use crate::render::dashboard::{DashboardInput, DashboardState};
+use crate::render::plain::{MEASURE_HEADER, measure_line, variant_name, verdict_name};
 
 pub fn play(replay: &DemoReplay, out: &mut dyn Write) -> Result<DashboardState, DemoError> {
     let mut labeled = LabeledWriter {
@@ -101,17 +102,17 @@ fn write_summary(state: &DashboardState, out: &mut dyn Write) -> Result<(), Demo
         state.scheduled()
     )?;
     if let Some(summary) = state.summary() {
-        writeln!(out, "comparison: {:?}", summary.overall)?;
+        writeln!(out, "comparison: {}", verdict_name(summary.overall))?;
         for pair in &summary.pairs {
             writeln!(
                 out,
-                "{} / {}: {:?}",
+                "{} / {}: {}",
                 DashboardState::display_text(&pair.assistant),
                 pair.model
                     .as_deref()
                     .map(DashboardState::display_text)
                     .unwrap_or_else(|| "unspecified".into()),
-                pair.verdict
+                verdict_name(pair.verdict)
             )?;
             for reason in &pair.reasons {
                 writeln!(out, "reason: {}", DashboardState::display_text(reason))?;
@@ -123,18 +124,14 @@ fn write_summary(state: &DashboardState, out: &mut dyn Write) -> Result<(), Demo
             ] {
                 writeln!(
                     out,
-                    "{:?} vs {:?}: {} usable pairs",
-                    comparison.to, comparison.from, comparison.n_pairs
+                    "{} vs {}: {} usable pairs",
+                    variant_name(comparison.to),
+                    variant_name(comparison.from),
+                    comparison.n_pairs
                 )?;
+                writeln!(out, "{MEASURE_HEADER}")?;
                 for (id, measure) in &comparison.measures {
-                    write!(out, "{}: {:?}", id.as_str(), measure.change)?;
-                    if let Some(interval) = &measure.interval {
-                        write!(out, " {interval:?}")?;
-                    }
-                    if measure.change == crate::measure::Change::Absent {
-                        write!(out, " (absent)")?;
-                    }
-                    writeln!(out)?;
+                    writeln!(out, "{}", measure_line(*id, measure))?;
                 }
             }
         }
