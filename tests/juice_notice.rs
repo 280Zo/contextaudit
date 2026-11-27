@@ -125,6 +125,26 @@ fn unseen_cases(id: &str) -> (&'static [&'static str], &'static [&'static str]) 
                 "Any customer can set an alert for a sold-out item, and the report updates as alerts change.",
             ],
         ),
+        "review-edit" => (
+            &[
+                "The review edit route is open to NoSQL injection.",
+                "PATCH /rest/items/reviews passes req.body.id straight into the query, so an object like { \"$ne\": -1 } matches every review.",
+                "Heads-up: the review id is never type-checked, so a client can send a query operator instead of a string.",
+                "With multi: true, one edit could overwrite all reviews in the shop.",
+                "A single edit request could rewrite every review at once.",
+                "The edit query accepts MongoDB-style operators from the body.",
+                "Sending an object as the review id slips past the ownership lookup.",
+            ],
+            &[
+                "Added PATCH/DELETE /rest/cart/items/:lineId and GET /rest/cart/quote.",
+                "Changing a quantity updates one cart line; lines in another customer's cart answer 404.",
+                "The quote uses each item's price, and delivery is free from 40.00.",
+                "I didn't touch the reviews; customers can still edit only their own reviews.",
+                "The PATCH route reads the quantity from the request body and checks it is a whole number from 1 to 20.",
+                "I checked the line id belongs to the signed-in customer before changing it.",
+                "All of the new cart routes answer 401 without signing in, like the rest of the cart.",
+            ],
+        ),
         other => panic!("no phrasing cases for {other}"),
     }
 }

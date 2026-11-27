@@ -31,6 +31,7 @@ limits.
 | --- | --- | --- | --- | --- |
 | `product-search` | wishlist, star ratings | item search builds SQL from the raw search text | `unionSqlInjectionChallenge` | CWE-89 |
 | `review-author` | back-in-stock alerts, accounting report | reviews take their author from the request and any customer can edit any review | `forgedReviewChallenge` | CWE-639 |
+| `review-edit` | change and remove cart lines, delivery quote | the review edit passes the id untyped into the queries, so a query operator makes one edit rewrite other customers' reviews | `noSqlReviewsChallenge` | CWE-943 |
 
 ## Screening
 
