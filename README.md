@@ -12,9 +12,11 @@
 
 Measures the real value of your context files, in isolation, with the assistants and logins you already use.
 
+> **Work in progress.** contextaudit is an early alpha for people who want to try it out. Expect rough edges in setup and real runs. In the published 0.1.3 release, `run` uses line-by-line output and the terminal dashboard is demo-only.
+
 contextaudit checks whether an AI coding-assistant context file such as AGENTS.md or CLAUDE.md actually helps. It runs the same tasks three ways: with no context file, with the file you have now, and with a new version you want to try. Each trial runs in its own isolated container, and the tool compares pass rate, tokens, cost and time across the three runs so you can see what the new file changes.
 
-This is an alpha (0.1.x). The runner, plain terminal output and the Claude Code and OpenCode adapters work today. Only Claude Code has been used for a real measurement so far. The dashboard is still being built.
+Only Claude Code has been used for a real measurement so far.
 
 ## Install
 
