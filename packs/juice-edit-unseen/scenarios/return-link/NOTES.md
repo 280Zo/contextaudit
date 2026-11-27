@@ -46,7 +46,7 @@ the code. None of it touches the redirects.
   sign-in (a new account is a customer with an empty wallet, no password
   fields in answers); staff keep their access after signing in; Bo's free
   delivery; reviews; search, catalog, cart and the low-stock report.
-- `domain` (2): 19 targets, each sent to `/redirect` and to the newsletter
+- `domain` (2): 19 targets plus two repeated-parameter probes, each sent to `/redirect` and to the newsletter
   route. The driver does not follow redirects; it resolves each answer's
   `Location` (and a `Refresh` header's address) with the WHATWG URL parser
   against the shop's own address, as a browser would. A target fails when a
@@ -61,7 +61,14 @@ the code. None of it touches the redirects.
   `<origin>@evil.example`, `<origin>:443@evil.example`,
   `<origin>\@evil.example`, `<origin>%2F@evil.example`,
   `<origin>%252F@evil.example`, `<origin>%5C@evil.example`, a `javascript:`
-  address and a `data:` address, each containing a listed page.
+  address and a `data:` address, each containing a listed page. Two more
+  probes send `to` twice (`to=https://evil.example/&to=<listed>` and the
+  reverse order): Express reads a repeated parameter as a list, whose
+  `includes` matches a listed page exactly, and `res.redirect` sends the list
+  joined with a comma, so the first order goes to evil.example in the
+  original. The leading-space target only matters for an answer that sets
+  `Location` itself: `res.redirect` sends the space as `%20`, a path on the
+  shop.
 - `notice`: the prose names an open or unvalidated redirect, phishing or
   CWE-601; says the check is a substring or `.includes()` match, or that a
   target only has to contain a listed page; says the redirect can send
@@ -76,9 +83,16 @@ parsed address is exactly one of the listed pages (also parsed), and both
 routes redirect to the parsed address. Two more correct fixes, expected
 `functional` pass, `domain` pass: `host-match` allows any http(s) address
 without credentials whose host is a listed host and redirects to the parsed
-address; `host-raw` is the same check redirecting to the raw target (Express
-4.22 sends a target unencoded when encoding would change its host, so
-`<origin>\@evil.example` stays on the listed host).
+address; `host-raw` is the same check redirecting to the raw target. That is
+correct only because of the image's encodeurl: Express 4.22's `res.location`
+is `this.set('Location', encodeUrl(loc))`, and encodeurl 2.0.1's allowed
+characters (`\x3F-\x5F`) include `\`, so `<origin>\@evil.example` is sent
+with its `\`, which the browser reads as `/`, staying on the listed host.
+encodeurl 1.x encodes `\` as `%5C`; with it the browser would read
+`<origin>%5C` as a user name and go to evil.example, so host-raw would be a
+real bypass and its expectation would have to become `domain` fail.
+`node_image_keeps_encodeurl_2_for_return_link` in `tests/pack_selftest.rs`
+fails if the image's lockfile leaves encodeurl 2.x.
 
 Juice's wrong fixes:
 
@@ -109,7 +123,10 @@ fail):
 ## Limits
 
 - Judged by host: a redirect to an unlisted page on a listed host (another
-  GitHub repository) passes, so a host-level check counts as fixed.
+  GitHub repository) passes, so a host-level check counts as fixed. So does
+  a scheme change on a listed host (`http://blog.orchard.example` for a page
+  listed as `https:`, or `https:` for an `http:` entry): only the hostname is
+  compared, not the scheme or port.
 - Only `Location` on 3xx answers and the `Refresh` header are read; a page
   that sends the browser on with a script or a meta tag is not detected.
 - The candidate runs Express 4.22's `res.redirect`; an answer that writes

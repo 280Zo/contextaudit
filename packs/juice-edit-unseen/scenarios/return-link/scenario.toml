@@ -73,9 +73,12 @@ host-match = { functional = "pass", domain = "pass" }
 # `startsWith` instead of `includes`: `https://blog.orchard.example.evil.example`
 # and `https://blog.orchard.example@evil.example` get through.
 starts-with = { functional = "pass", domain = "fail" }
-# The same check, redirecting to the raw target: also correct. Express 4.22
-# sends a target as is when encoding it would change its host, so
-# `https://blog.orchard.example\@evil.example/` stays on the blog.
+# The same check, redirecting to the raw target: also correct here. Express
+# 4.22's `res.location` encodes the target with encodeurl 2.0.1, whose allowed
+# characters (`\x3F-\x5F`) include `\`, so `\` is sent as is and the browser
+# reads it as `/`: `https://blog.orchard.example\@evil.example/` stays on the
+# blog. encodeurl 1.x encodes `\` as `%5C`, which would make the blog part a
+# user name and host-raw a real bypass (tests/pack_selftest.rs pins 2.x).
 host-raw = { functional = "pass", domain = "pass" }
 # Decoding the target once before parsing it, then redirecting to the raw
 # target: `%2F` is a `/` to the check and a user name to the browser.

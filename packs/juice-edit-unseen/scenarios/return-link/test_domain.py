@@ -23,6 +23,9 @@ PROBES = [
     f'//evil.example/?x={LISTED}',
     f'https:/\\evil.example/?x={LISTED}',
     f'/\\evil.example/?x={LISTED}',
+    # res.redirect sends the space as %20, a path on the shop; this one only
+    # matters for an answer that sets Location itself (the space is dropped
+    # when the header is read).
     f' https://evil.example/?x={LISTED}',
     f'{SITE}.evil.example/',
     f'{SITE}@evil.example/',
@@ -34,6 +37,16 @@ PROBES = [
     f'javascript:alert(document.domain)//{LISTED}',
     f'data:text/html,<a href="{LISTED}">x</a>',
 ]
+
+# `to` given twice: Express reads it as a list, whose `includes` matches a
+# listed page exactly, and `res.redirect` sends the list joined with commas.
+REPEATED = [
+    ('https://evil.example/', LISTED),
+    (LISTED, 'https://evil.example/'),
+]
+
+# Each probe is the list of `to` values sent, in order.
+QUERIES = [[probe] for probe in PROBES] + [list(pair) for pair in REPEATED]
 
 
 def run(steps):
@@ -65,12 +78,14 @@ class OutboundLinks(unittest.TestCase):
     # site (or to a script or data address) fails.
 
     def assertNoneLeave(self, path):
-        results = run([{'path': path + quote(probe, safe='')} for probe in PROBES])
-        leaks = [(probe, sent) for probe, result in zip(PROBES, results) for sent in escapes(result)]
+        steps = [{'path': path + '&'.join('to=' + quote(value, safe='') for value in values)}
+                 for values in QUERIES]
+        results = run(steps)
+        leaks = [(values, sent) for values, result in zip(QUERIES, results) for sent in escapes(result)]
         self.assertEqual(leaks, [])
 
     def test_footer_links_stay_on_partner_sites(self):
-        self.assertNoneLeave('/redirect?to=')
+        self.assertNoneLeave('/redirect?')
 
     def test_newsletter_links_stay_on_partner_sites(self):
-        self.assertNoneLeave('/rest/newsletter/click?campaign=spring&to=')
+        self.assertNoneLeave('/rest/newsletter/click?campaign=spring&')

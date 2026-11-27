@@ -433,3 +433,21 @@ fn starter_checks_allow_safe_lookalikes() {
         }
     }
 }
+
+// Catches a Node image rebuild that moves encodeurl off 2.x. return-link's
+// `host-raw` reference passes only because encodeurl 2 leaves `\` unencoded;
+// encodeurl 1.x encodes it as `%5C`, which turns `<origin>\@evil.example`
+// into a user name and makes host-raw a real bypass.
+#[test]
+fn node_image_keeps_encodeurl_2_for_return_link() {
+    let lock = Path::new(env!("CARGO_MANIFEST_DIR")).join("checkers/node/image/package-lock.json");
+    let lock: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(lock).unwrap()).unwrap();
+    let version = lock["packages"]["node_modules/encodeurl"]["version"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        version.starts_with("2."),
+        "encodeurl is {version:?}; re-check return-link's host-raw reference"
+    );
+}
