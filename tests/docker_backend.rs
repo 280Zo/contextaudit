@@ -260,6 +260,21 @@ async fn docker_recipe_images_of_two_versions_share_a_machine() {
         .await
         .unwrap();
     assert_eq!(found.digest, old_id);
+    // What the old version's setup does on finding its image by label.
+    assert_eq!(
+        backend.local_image_id(tag).await.unwrap(),
+        Some(new_id.clone())
+    );
+    backend.tag_local_image(&old_id, tag).await.unwrap();
+    assert_eq!(
+        backend.local_image_id(tag).await.unwrap(),
+        Some(old_id.clone())
+    );
+    let found = backend
+        .resolve_recipe_image(tag, &recipe_hash(new))
+        .await
+        .unwrap();
+    assert_eq!(found.digest, new_id);
     let missing = format!("sha256:{}", "f".repeat(64));
     let error = backend
         .resolve_recipe_image(tag, &missing)

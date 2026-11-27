@@ -121,9 +121,19 @@ impl DockerBackend {
         recipe: &crate::recipe::Recipe,
         image: &str,
     ) -> Result<(), BackendError> {
+        self.tag_local_image(image, &crate::recipe::recipe_tag(recipe))
+            .await
+    }
+
+    /// Points `tag` (`repo:tag`) at the local image `image` (a tag or an image
+    /// ID). Docker moves the tag if another image had it.
+    pub async fn tag_local_image(&self, image: &str, tag: &str) -> Result<(), BackendError> {
         let docker = self.client()?;
-        let tag = crate::recipe::recipe_tag(recipe);
-        let (repo, version) = tag.rsplit_once(':').unwrap_or((tag.as_str(), "latest"));
+        let repo = crate::backend::image_repository(tag);
+        let version = tag
+            .strip_prefix(repo)
+            .and_then(|rest| rest.strip_prefix(':'))
+            .unwrap_or("latest");
         let options = TagImageOptionsBuilder::default()
             .repo(repo)
             .tag(version)
@@ -131,7 +141,19 @@ impl DockerBackend {
         docker
             .tag_image(image, Some(options))
             .await
-            .map_err(|e| step_failure("tagging", &tag, &e.to_string()))
+            .map_err(|e| step_failure("tagging", tag, &e.to_string()))
+    }
+
+    /// The image ID `tag` points at, or `None` when no image has that tag.
+    pub async fn local_image_id(&self, tag: &str) -> Result<Option<String>, BackendError> {
+        let docker = self.client()?;
+        match docker.inspect_image(tag).await {
+            Ok(inspected) => Ok(inspected.id),
+            Err(bollard::errors::Error::DockerResponseServerError {
+                status_code: 404, ..
+            }) => Ok(None),
+            Err(e) => Err(step_failure("checking", tag, &e.to_string())),
+        }
     }
 
     async fn build_recipe_untagged(

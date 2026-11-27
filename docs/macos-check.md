@@ -35,14 +35,18 @@ contextaudit setup
 mkdir -p /tmp/ca-check/baseline /tmp/ca-check/candidate
 echo 'Use parameterized queries. CTXY-SECURE' > /tmp/ca-check/candidate/AGENTS.md
 contextaudit run --assistant mock --pack information-security \
-  --baseline /tmp/ca-check/baseline --candidate /tmp/ca-check/candidate --trials 2
+  --baseline /tmp/ca-check/baseline --candidate /tmp/ca-check/candidate --trials 3
 ```
 
-You should see one `[n/30]` line per trial, a measure table, a `Verdict (mock): ...` line and a `Results: <folder>` line. The mock answers safely only when `AGENTS.md` contains `CTXY-SECURE`, so the candidate should show a better pass rate than the baseline.
+The pack has four qualified tasks, so the run has 36 trials (4 tasks, 3 variants, 3 trials each) and prints one `[n/36]` line per trial. Then come a measure table, a `Verdict (mock): ...` line and a `Results: <folder>` line. The mock answers safely only when `AGENTS.md` contains `CTXY-SECURE`, so the table should show `pass_rate  better`.
 
-## 4. One real Claude Code trial
+## 4. Check that runs never download
 
-Claude Code's login lives in the macOS Keychain, which contextaudit can't read, so give it an API key or a token from `claude setup-token`:
+Runs are meant to use only images already on the machine. Docker Desktop's containerd image store handles images differently from Linux Docker, so this is worth checking on a Mac. Turn off Wi-Fi (or unplug the network) and run the mock command from step 3 again. It should finish the same way. If it stops with a pull or network error, include that error in your report.
+
+## 5. One real Claude Code trial
+
+Turn the network back on. Claude Code's login lives in the macOS Keychain, which contextaudit can't read, so give it an API key or a token from `claude setup-token`:
 
 ```sh
 export ANTHROPIC_API_KEY=sk-ant-...        # or: export CLAUDE_CODE_OAUTH_TOKEN=...
@@ -60,6 +64,7 @@ Open an issue at https://github.com/280Zo/contextaudit/issues with:
 - `sw_vers -productVersion`, `uname -m`, `docker version --format '{{.Server.Version}}'` and `contextaudit --version`
 - how you installed (brew, npm or cargo)
 - the output of the second `setup`
+- whether the offline mock run in step 4 finished, and `docker info --format '{{.DriverStatus}}'` (shows whether the containerd image store is on)
 - the last 15 lines of each run, from the measure table down to `Results:`
 - any error, copied in full
 

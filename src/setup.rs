@@ -151,7 +151,7 @@ pub async fn run(args: &SetupArgs, out: &mut dyn Write) -> Result<(), RunError> 
 /// right label (found the way runs find it), then confirms the label on what
 /// was built. Builds get both [`crate::recipe::build_tags`]; an image found
 /// already built gets the recipe tag too, so other versions' setups cannot
-/// hide it.
+/// hide it, and the plain tag is pointed back at it when it was found by label.
 async fn build(
     docker: &DockerBackend,
     recipe: &Recipe,
@@ -161,14 +161,23 @@ async fn build(
     match docker.resolve_recipe_image(recipe.image, &hash).await {
         Ok(found) => {
             docker.tag_recipe_image(recipe, &found.digest).await?;
-            return say(
+            say(
                 out,
                 &format!(
                     "{} is already built from this recipe (also tagged {})",
                     recipe.image,
                     recipe_tag(recipe)
                 ),
-            );
+            )?;
+            let plain = docker.local_image_id(recipe.image).await?;
+            if plain_tag_moved(plain.as_deref(), &found.digest) {
+                docker.tag_local_image(&found.digest, recipe.image).await?;
+                say(
+                    out,
+                    &format!("Pointed {} back at this version's image", recipe.image),
+                )?;
+            }
+            return Ok(());
         }
         Err(BackendError::RecipeImageMissing(_) | BackendError::RecipeMismatch { .. }) => {}
         Err(error) => return Err(error.into()),
@@ -187,6 +196,12 @@ async fn build(
             recipe_tag(recipe)
         ),
     )
+}
+
+/// Whether the plain tag (pointing at `plain`, if anywhere) must be moved to
+/// `found`, the image this version's recipe label lookup chose.
+fn plain_tag_moved(plain: Option<&str>, found: &str) -> bool {
+    plain != Some(found)
 }
 
 fn say(out: &mut dyn Write, line: &str) -> Result<(), RunError> {
@@ -212,6 +227,17 @@ mod tests {
             commit: None,
             added: String::new(),
         }
+    }
+
+    // Catches setup leaving the plain tag on another version's image after
+    // finding its own by label, or re-tagging when nothing moved.
+    #[test]
+    fn plain_tag_is_repointed_only_when_it_moved() {
+        let own = format!("sha256:{}", "2".repeat(64));
+        let other = format!("sha256:{}", "1".repeat(64));
+        assert!(!plain_tag_moved(Some(&own), &own));
+        assert!(plain_tag_moved(Some(&other), &own));
+        assert!(plain_tag_moved(None, &own));
     }
 
     // Catches setup skipping the images an installed pack's checks need.

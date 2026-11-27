@@ -104,6 +104,12 @@ fn plain_demo_output_has_no_debug_text_for_any_case() {
             ": Worse",
             ": Absent",
             ": Inconclusive",
+            ": Pass —",
+            ": Fail —",
+            ": Unscored —",
+            "/ None /",
+            "/ Baseline /",
+            "/ Candidate /",
         ] {
             assert!(
                 !text.contains(leak),
@@ -140,6 +146,11 @@ fn plain_demo_output_has_no_debug_text_for_any_case() {
     assert!(improvement.contains(&format!(
         "{BANNER} | candidate vs baseline: 12 usable pairs"
     )));
+    assert!(improvement.contains(": pass — "), "{improvement}");
+    assert!(
+        improvement.contains(" / candidate / ") || improvement.contains(" / baseline / "),
+        "{improvement}"
+    );
 }
 
 // Catches ignoring export write errors or leaking raw I/O details on failure.

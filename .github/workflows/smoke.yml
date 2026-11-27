@@ -49,7 +49,7 @@ jobs:
       - name: Demo prints no debug text
         run: |
           contextaudit demo --plain | tee "$RUNNER_TEMP/demo.txt"
-          if grep -n 'Interval {' "$RUNNER_TEMP/demo.txt"; then
+          if grep -nE 'Interval \{|\{ estimate|Some\(|None([^[:alnum:]_]|$)' "$RUNNER_TEMP/demo.txt"; then
             echo "::error::demo output contains Rust debug text"
             exit 1
           fi
@@ -114,7 +114,7 @@ jobs:
       - name: Demo prints no debug text
         run: |
           contextaudit demo --plain | tee "$RUNNER_TEMP/demo.txt"
-          if grep -n 'Interval {' "$RUNNER_TEMP/demo.txt"; then
+          if grep -nE 'Interval \{|\{ estimate|Some\(|None([^[:alnum:]_]|$)' "$RUNNER_TEMP/demo.txt"; then
             echo "::error::demo output contains Rust debug text"
             exit 1
           fi

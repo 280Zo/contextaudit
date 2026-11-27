@@ -25,6 +25,17 @@ pub enum CheckStatus {
     Unscored,
 }
 
+impl CheckStatus {
+    /// Lowercase name, as serialized and as shown to users.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Pass => "pass",
+            Self::Fail => "fail",
+            Self::Unscored => "unscored",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum CheckRole {
