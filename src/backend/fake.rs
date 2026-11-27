@@ -97,6 +97,7 @@ pub struct FakeBackend {
     local_model: bool,
     local_context: Option<u64>,
     images_missing: bool,
+    assistant_image_missing: bool,
 }
 
 impl Default for FakeBackend {
@@ -115,6 +116,7 @@ impl FakeBackend {
             local_model: false,
             local_context: Some(32768),
             images_missing: false,
+            assistant_image_missing: false,
         }
     }
 
@@ -162,6 +164,13 @@ impl FakeBackend {
     /// Makes `prepare_evaluation` report a missing image.
     pub fn with_missing_images(mut self) -> Self {
         self.images_missing = true;
+        self
+    }
+
+    /// Makes `prepare_image` report the assistant's image missing, as Docker
+    /// does instead of pulling it.
+    pub fn with_missing_assistant_image(mut self) -> Self {
+        self.assistant_image_missing = true;
         self
     }
 
@@ -300,6 +309,9 @@ impl Backend for FakeBackend {
         self.lock()
             .calls
             .push(FakeCall::PrepareImage(image.clone()));
+        if self.assistant_image_missing {
+            return Err(BackendError::ImageMissing(image.pinned_reference()?));
+        }
         Ok(())
     }
 

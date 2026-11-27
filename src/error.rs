@@ -279,6 +279,10 @@ pub enum BackendError {
     )]
     RecipeImageMissing(String),
     #[error(
+        "image {0:?} is not on this machine; run `contextaudit setup` to download it. Runs never download anything"
+    )]
+    ImageMissing(String),
+    #[error(
         "image {image:?} was not built from the recipe this task needs (its contextaudit.recipe label is {found}, expected {expected}); run `contextaudit setup` to rebuild it"
     )]
     RecipeMismatch {

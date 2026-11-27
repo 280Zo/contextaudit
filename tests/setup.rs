@@ -1,6 +1,7 @@
 //! `contextaudit setup`: the step plan, and refusing without Docker.
 
 use assert_cmd::Command;
+use contextaudit::assistant::mock::IMAGE_REFERENCE as MOCK_IMAGE;
 use contextaudit::cli::{SetupArgs, SetupAssistant};
 use contextaudit::error::ExitCode;
 use contextaudit::network::RELAY_IMAGE;
@@ -32,6 +33,7 @@ fn plan_defaults_to_both_assistants_and_node() {
             "build contextaudit/opencode:2.1.3".to_owned(),
             "build contextaudit/node-candidate:1".to_owned(),
             format!("pull {RELAY_IMAGE}"),
+            format!("pull {MOCK_IMAGE}"),
         ]
     );
 }
@@ -47,6 +49,7 @@ fn plan_with_one_assistant_builds_it_and_node() {
             "build contextaudit/opencode:2.1.3".to_owned(),
             "build contextaudit/node-candidate:1".to_owned(),
             format!("pull {RELAY_IMAGE}"),
+            format!("pull {MOCK_IMAGE}"),
         ]
     );
     let args = SetupArgs {
@@ -58,6 +61,7 @@ fn plan_with_one_assistant_builds_it_and_node() {
             "build contextaudit/claude-code:2.1.308".to_owned(),
             "build contextaudit/node-candidate:1".to_owned(),
             format!("pull {RELAY_IMAGE}"),
+            format!("pull {MOCK_IMAGE}"),
         ]
     );
 }
@@ -75,6 +79,7 @@ fn plan_pulls_relay_and_pack_images_once() {
         needed("one", RELAY_IMAGE),
         needed("one", "contextaudit/node-candidate:1"),
         needed("two", "busybox:1.37"),
+        needed("two", MOCK_IMAGE),
         needed("two", &ruby),
         needed("two", &python),
     ];
@@ -83,11 +88,12 @@ fn plan_pulls_relay_and_pack_images_once() {
         steps[3..],
         [
             format!("pull {RELAY_IMAGE}"),
+            format!("pull {MOCK_IMAGE}"),
             format!("pull {python} for one"),
             format!("pull {ruby} for two"),
         ]
     );
-    assert_eq!(steps.len(), 6);
+    assert_eq!(steps.len(), 7);
 }
 
 #[test]

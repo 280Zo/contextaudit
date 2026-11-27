@@ -32,8 +32,9 @@ pub struct PackImage {
 }
 
 /// The steps for `args`: a build for each chosen assistant (both when none is
-/// chosen) and for the Node candidate image, then a pull of the relay image and
-/// of every digest-pinned image in `pack_images`, each once, in order.
+/// chosen) and for the Node candidate image, then a pull of the relay image,
+/// the mock assistant's image and every digest-pinned image in `pack_images`,
+/// each once, in order.
 pub fn plan(args: &SetupArgs, pack_images: &[PackImage]) -> Vec<SetupStep> {
     let wanted = |assistant| args.assistants.is_empty() || args.assistants.contains(&assistant);
     let mut tags = Vec::new();
@@ -49,7 +50,12 @@ pub fn plan(args: &SetupArgs, pack_images: &[PackImage]) -> Vec<SetupStep> {
         .filter_map(recipe_for)
         .map(SetupStep::Build)
         .collect();
-    let wanted_pulls = std::iter::once((crate::network::RELAY_IMAGE, None)).chain(
+    let wanted_pulls = [
+        (crate::network::RELAY_IMAGE, None),
+        (crate::assistant::mock::IMAGE_REFERENCE, None),
+    ]
+    .into_iter()
+    .chain(
         pack_images
             .iter()
             .map(|needed| (needed.image.as_str(), Some(needed.pack.as_str()))),

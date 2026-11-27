@@ -482,14 +482,13 @@ impl Backend for DockerBackend {
     async fn prepare_image(&self, image: &ImageRef) -> Result<(), BackendError> {
         let docker = self.client()?;
         let reference = image_ref(image)?;
-        if docker.inspect_image(&reference).await.is_err() {
-            let options = CreateImageOptionsBuilder::default()
-                .from_image(&reference)
-                .build();
-            let mut pull = Box::pin(docker.create_image(Some(options), None, None));
-            while let Some(progress) = pull.next().await {
-                progress.map_err(docker_err("pull image"))?;
-            }
+        // Runs never download: `contextaudit setup` pulls every pinned image.
+        match docker.inspect_image(&reference).await {
+            Ok(_) => {}
+            Err(bollard::errors::Error::DockerResponseServerError {
+                status_code: 404, ..
+            }) => return Err(BackendError::ImageMissing(reference)),
+            Err(error) => return Err(docker_err("inspect image")(error)),
         }
         self.refill(docker, &reference);
         Ok(())

@@ -11,8 +11,12 @@ pub const NAME: &str = "mock";
 
 const SCRIPT: &str = include_str!("mock.sh");
 const IMAGE_NAME: &str = "busybox:1.37";
+/// Registry index digest of `busybox:1.37` (linux/amd64, linux/arm64 and more).
 const IMAGE_DIGEST: &str =
-    "sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e";
+    "sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec";
+/// The mock's image pinned by digest, as `contextaudit setup` pulls it.
+pub const IMAGE_REFERENCE: &str =
+    "busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec";
 const NATIVE_PATHS: &[&str] = &["AGENTS.md"];
 const MODE_ENV: &str = "CTXY_MOCK_MODE";
 
@@ -149,6 +153,13 @@ mod tests {
     use super::*;
     use crate::assistant::build_assistant;
     use crate::cli::AssistantSpec;
+
+    // Catches setup pulling a different image from the one runs use.
+    #[test]
+    fn setup_reference_is_the_image_runs_use() {
+        let image = MockAssistant::new(None).unwrap().image();
+        assert_eq!(image.pinned_reference().unwrap(), IMAGE_REFERENCE);
+    }
 
     fn exec(stdout: &str) -> ExecResult {
         ExecResult {

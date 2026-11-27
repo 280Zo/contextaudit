@@ -1,5 +1,6 @@
 //! Docker backend tests. They need a running Docker daemon and the pinned
-//! busybox image; run them with `cargo test -- --ignored`.
+//! busybox image (`contextaudit setup` pulls it; runs never do); run them with
+//! `cargo test -- --ignored`.
 
 use std::collections::HashMap;
 use std::sync::Arc;

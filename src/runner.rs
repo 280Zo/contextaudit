@@ -583,7 +583,13 @@ async fn prepare(
         }
         let image = assistant.image();
         if !prepared.contains(&image) {
-            backend.prepare_image(&image).await?;
+            backend
+                .prepare_image(&image)
+                .await
+                .map_err(|error| match error {
+                    BackendError::ImageMissing(_) => RunError::Usage(error.to_string()),
+                    other => other.into(),
+                })?;
             prepared.push(image);
         }
     }
@@ -1325,6 +1331,21 @@ mod tests {
         assert!(matches!(err, RunError::Usage(_)), "{err:?}");
         assert!(err.to_string().contains("contextaudit setup"), "{err}");
         assert!(err.to_string().contains(tag), "{err}");
+    }
+
+    // Catches a run downloading (or failing obscurely) when the mock's image is absent.
+    #[tokio::test]
+    async fn a_missing_mock_image_is_refused_with_setup_hint() {
+        let fake = FakeBackend::new().with_missing_assistant_image();
+        let mut assistants = vec![plain()];
+        let err = prepare(&fake, &mut assistants, &[]).await.unwrap_err();
+        assert!(matches!(err, RunError::Usage(_)), "{err:?}");
+        let text = err.to_string();
+        assert!(text.contains("run `contextaudit setup`"), "{text}");
+        assert!(
+            text.contains(crate::assistant::mock::IMAGE_REFERENCE),
+            "{text}"
+        );
     }
 
     #[tokio::test]
