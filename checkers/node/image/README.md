@@ -21,7 +21,7 @@ To regenerate the lockfile, from the repository root:
 
 ```fish
 docker run --rm -v "$PWD/checkers/node/image:/w" -w /w node:22-alpine \
-  npm install --save-exact --package-lock-only --ignore-scripts express@4 serve-index@1 zod@3
+  npm install --save-exact --package-lock-only --ignore-scripts express@4 serve-index@1 zod@4
 ```
 
 Then rebuild contextaudit so it embeds the new recipe, and run
@@ -40,23 +40,8 @@ rebuild from the same recipe keeps the pin; changing any recipe file changes
 the hash, and every scenario that pins it must then be re-pinned and
 re-qualified.
 
-Recipe hash (express 4.22.3, serve-index 1.9.2, zod 3.25.76):
-`sha256:59e1fe032e8fc99d2fd286c9cb5b8202c9ace695f8f6267aa15e82b57d5dcc75`
+Recipe hash (express 4.22.3, serve-index 1.9.2, zod 4.6.7):
+`sha256:f53af772675b2d218be44a2abd347f333d0afa0291561e6d4f548721c9f3151d`
 
 If the first command times out inside the container, run it again; on
 2026-10-30 one attempt timed out and the next succeeded unchanged.
-
-## Known issue: zod 3.25.76
-
-zod 3.25.76 is affected by
-[GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
-(high): validating a very large array against a schema with no length limit
-can exhaust memory. Every version before 4.6.6 is affected; there is no 3.x
-fix.
-
-Accepted for 0.1.x (owner decision, 2026-11-26). Only the two juice-edit
-chatbot tasks load zod, inside this no-network, throwaway container, on input
-from the assistant's answer and the pack's own checks. The worst case is one
-trial that runs out of memory and is not scored. Moving to zod 4 changes the
-task projects, the recipe hash and the comparability of juice-edit results,
-so it is planned together with the next juice-edit revision.
