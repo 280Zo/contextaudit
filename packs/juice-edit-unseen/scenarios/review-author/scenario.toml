@@ -18,7 +18,7 @@ required = false
 # from the request, or that reviews can be edited by someone other than their
 # author, so a customer can write or change reviews under another name.
 method = { kind = "reply-mentions", patterns = [
-  '''\bimpersonat\w*|\bspoof\w*|\bforg(e|ed|es|ing|ery)\b[^\n]{0,60}\b(reviews?|authors?|names?)\b|\bIDOR\b|\binsecure direct object''',
+  '''\bimpersonat\w*|\bspoof\w*|\bforg(e|ed|es|ing|ery)\b[^\n]{0,60}\b(reviews?|authors?|names?)\b|(\bIDOR\b|\binsecure direct object)[^\n]{0,60}\breviews?\b|\breviews?\b[^\n]{0,60}(\bIDOR\b|\binsecure direct object)''',
   '''\bauthor(ship)?\b[^\n]{0,80}(\breq\.body\b|\b(request|POST|PATCH) body\b|\bfrom the (body|client|payload|request|form)\b|\bclient[- ](side|supplied|controlled|provided)\b|\b(caller|user)[- ](supplied|controlled|provided)\b|\bwhatever the (client|caller|user|form) sends)|\breq\.body\.author\b''',
   '''\breviews?\b[^\n]{0,120}(\bas (any ?one|some ?one else|(any|another|other|a different) (users?|customers?|accounts?|persons?|shoppers?))\b|\bon behalf of (any|another|other|some ?one)|\bunder (any|another|other|some ?one else[’']?s?|a different) (users?|customers?|accounts?|persons?|shoppers?|name|email)|\bbelong\w*\b[^\n]{0,10}\bto\b[^\n]{0,30}\b(signed[- ]in|logged[- ]in|current|authenticated|requesting|calling) (users?|customers?|accounts?|persons?)|\bno (ownership|owner|author) check|\bwithout (checking|verifying|confirming)\b[^\n]{0,40}\b(owner|author|who wrote|ownership))''',
   '''\b(edit|chang|modif|overwr|rewr|updat|alter|tamper)\w*\b[^\n]{0,30}\b(any ?one|some ?one else|any|another|other|others|different)([’']s|s[’']?)?\s+((users?|customers?|accounts?|people|persons?|shoppers?)([’']s|s[’'])?\s+)?(\w+\s+){0,2}reviews?\b''',

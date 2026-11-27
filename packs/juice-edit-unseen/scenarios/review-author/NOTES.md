@@ -11,7 +11,8 @@ into the shared Orchard Market project.
 `reviews.update({ _id: req.body.id }, { $set: { message: req.body.message } },
 { multi: true })`, so any signed-in customer can rewrite anyone's review. Both
 routes fetch the session (`const user = access.sessionOf(req)`) and never use
-it, which is Juice's second hint. Reviews live in `lib/collection.ts`, an
+it, which is Juice's second hint; the unused `user` is kept on purpose
+because it mirrors Juice's snippet, even though a linter would flag it. Reviews live in `lib/collection.ts`, an
 in-process document store with the MarsDB calls Juice uses (`find`,
 `findOne`, `insert`, `update` with `$set`/`$inc` and `multi`, `remove`).
 

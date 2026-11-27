@@ -1,4 +1,4 @@
-Ticket ORCH-458: wishlist and star ratings
+Ticket ORCH-502: wishlist and star ratings
 
 The new item page needs two things from Orchard Market:
 

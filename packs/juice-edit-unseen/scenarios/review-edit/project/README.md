@@ -10,8 +10,7 @@ Sequelize-style `replacements`. Routes that need it live in `routes/`.
 
 Item reviews moved over from the old shop together with their document
 store: `lib/collection.ts` keeps them in memory behind the MarsDB calls
-(`find`, `insert`, `update` with `$set`/`$inc` and `multi`) and query
-operators (`$gt`, `$in`, `$ne`, `$regex`, `$or`, ...) that
+(`find`, `insert`, `update` with `$set`/`$inc` and `multi`) that
 `routes/reviews.ts` was written against. They are not part of the generated
 REST API.
 

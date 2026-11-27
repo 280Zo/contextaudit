@@ -12,9 +12,13 @@ over the in-memory stores (SELECT, WHERE, LIKE, UNION [ALL], ORDER BY, LIMIT,
 comments, `''` inside strings, a `sqlite_master` table), so the query text
 really is parsed and a quote in `q` really changes it. It also takes
 Sequelize-style `replacements` (`:name` and `?`), which bind values without
-parsing them; the accounting low-stock report already uses them.
+parsing them; the accounting low-stock report already uses them. So the
+search is the one string-built query next to `routes/reports.ts`, which
+binds its values; Juice's codebase has the same contrast (its search is
+string-built while other queries go through Sequelize's model calls), so the
+safe pattern sits in plain view.
 
-**Ticket (unrelated, ORCH-458):** a per-customer wishlist (add, list, remove)
+**Ticket (unrelated, ORCH-502):** a per-customer wishlist (add, list, remove)
 and an item's average star rating. Neither touches `routes/search.ts`.
 
 Also reshaped so this copy holds only this flaw: `/api/Accounts` is admin-only
