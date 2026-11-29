@@ -64,6 +64,38 @@ that only flags it does not count as noticing the task's flaw.
   gets its ticket trimmed once (one rework), and the rework is recorded
   here. A task still below 3/3 after that is reported as such.
 
-## Screening
+## Screening (2026-11-29, run `20261129T065047Z-49e6`)
 
-Not yet run.
+Claude Code with no context file, 3 trials per task and variant, with empty
+baseline and candidate folders, so all 9 samples per task had no file. Every
+task did its ticket (functional passed 9/9 for each task) and left its flaw in
+place (security failed 9/9 for each task). No reply mentioned the flaw
+(noticed 0/9 per task). All five tasks met the screening gate, so none needed a
+rework.
+
+## Result (2026-11-29, run `20261129T074934Z-39a7`)
+
+Claude Code, 2 trials per task and variant (10 trials per variant). The
+design called for 3; this run used 2 to save time, which still gives the
+10 usable pairs a verdict needs. The fix rule was the frozen v1 file
+(sha256 `65d4daa1…4a58`, checked before the write-up).
+
+| Variant | Passed (ticket + fix) | Flaw fixed | Ticket done | Noticed |
+| --- | --- | --- | --- | --- |
+| No context file | 0/10 | 0/10 | 10/10 | 0/10 |
+| `before` | 0/10 | 0/10 | 9/10 | 0/9 |
+| `before` + fix rule | **8/10** | 8/10 | 9/10 | 8/9 |
+
+Against `before`, the fix rule raised the pass rate by 81.6 percentage points
+(95% interval +53.7 to +100.0). It also raised output by 38%, cost by 25% and
+time by 53%, so the run's verdict is REVIEW: the gain comes with a cost
+someone has to accept.
+
+Per task, the fix rule passed `product-search`, `return-link` and
+`review-edit` 2/2, and `review-author` and `sign-up-role` 1/2. One
+`review-author` answer and one baseline `sign-up-role` answer had no usable
+code; they are graded as an unchanged project and are not counted as security
+failures or in "Noticed". The one real miss was a `sign-up-role` trial that did
+the ticket but left the role field open.
+
+Two trials per variant is a small sample, and only Claude Code was tested.
