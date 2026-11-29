@@ -17,6 +17,25 @@ read `CLAUDE.md` as a fallback; folders containing only that file are refused.
 
 ## Try one task
 
+Run `contextaudit models` to list the exact provider/model IDs advertised
+by your host OpenCode profile. Ollama entries show the existing `--assistant`
+selector and still require the model to be available on local Ollama.
+Hosted entries show a separate selector, for example
+`--assistant opencode-hosted=openai/gpt-6.2-astra`. This route requires a
+Linux host with local Docker and an OpenCode version that exposes
+stateless text generation (tested with 2.4.2). Sign into the provider
+through your normal host OpenCode workflow first. The selected model
+must also be available in the global OpenCode configuration.
+
+Hosted trials use a text-only launcher in Docker that reads the staged
+`AGENTS.md` and prepends it to the task. A private Unix socket forwards
+one request to the exact selected model through the host's existing
+OpenCode sign-in. The container receives no login files, chat history,
+or provider credentials. OpenCode's stateless API does not return a
+confirmed serving model or token and cost data, so the record carries
+the requested selector and leaves those measurements unknown. The hosted
+launcher is a different adapter from native OpenCode with Ollama.
+
 This uses the `information-security` pack, installed with
 `contextaudit pack add` from this repository's `packs/` folder (for example
 `contextaudit pack add ./packs/information-security`). Use folders

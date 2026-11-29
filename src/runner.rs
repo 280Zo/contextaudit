@@ -303,10 +303,17 @@ async fn run_inner(
     // Always sweep the backend, including after a cancelled or failed loop,
     // so nothing a dropped trial left behind survives the run.
     let shutdown = backend.shutdown().await;
-    let (run_dir, records, complete) = executed?;
+    let (run_dir, records, complete, scheduled) = executed?;
     let complete = complete && shutdown.is_ok();
     let summary = plan.finish(&run_dir, &records, complete)?;
-    shutdown?;
+    if let Err(source) = shutdown {
+        return Err(RunError::Shutdown {
+            source,
+            run_dir,
+            completed: records.len(),
+            scheduled,
+        });
+    }
     let _ = events.send(RunEvent::RunFinished {
         summary: summary.clone(),
         complete,
@@ -576,6 +583,13 @@ async fn prepare(
         .map_err(RunError::Usage)?;
     let mut prepared = Vec::new();
     for assistant in assistants.iter() {
+        if let Some(model) = assistant.hosted_model() {
+            backend
+                .prepare_hosted_model(model)
+                .await
+                .map_err(|error| RunError::Usage(error.to_string()))?;
+            continue;
+        }
         // Networked sandboxes are created fresh for each trial, never pooled,
         // and their local image was just found, so there is nothing to prepare.
         if assistant.network_policy().is_some() || assistant.local_model().is_some() {
@@ -652,13 +666,13 @@ impl Plan<'_> {
     }
 
     /// Creates the run folder and runs trials until done or cancelled.
-    /// Returns the folder, the finished records and whether every trial ran.
+    /// Returns the folder, completed records, completion flag, and scheduled count.
     async fn execute(
         &self,
         backend: &dyn Backend,
         events: &UnboundedSender<RunEvent>,
         cancel: &CancellationToken,
-    ) -> Result<(PathBuf, Vec<TrialRecord>, bool), RunError> {
+    ) -> Result<(PathBuf, Vec<TrialRecord>, bool, usize), RunError> {
         let run_dir = self.create_run_dir()?;
         write_json(&run_dir.join(MANIFEST_FILE), &self.manifest(false))?;
         let mut log = TrialLog::create(&run_dir)?;
@@ -741,7 +755,7 @@ impl Plan<'_> {
             });
             records.push(record);
         }
-        Ok((run_dir, records, complete))
+        Ok((run_dir, records, complete, items.len()))
     }
 
     fn create_run_dir(&self) -> Result<PathBuf, RunError> {
@@ -890,6 +904,7 @@ mod tests {
             output: PathBuf::new(),
             backend: BackendKind::Local,
             blocking: false,
+            plain: true,
             claude_login: None,
             scenarios: Vec::new(),
             margins: Vec::new(),
@@ -1040,6 +1055,7 @@ mod tests {
             output: PathBuf::new(),
             backend: BackendKind::Local,
             blocking: false,
+            plain: true,
             claude_login: None,
             scenarios: Vec::new(),
             margins: Vec::new(),

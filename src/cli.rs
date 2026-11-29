@@ -28,6 +28,8 @@ pub enum Command {
     Demo(DemoArgs),
     /// Run a pack against the none, baseline and candidate variants.
     Run(RunArgs),
+    /// List models discovered through the local OpenCode CLI.
+    Models,
     /// Install and manage scenario packs.
     #[command(subcommand)]
     Pack(PackCommand),
@@ -187,6 +189,9 @@ pub struct RunArgs {
     /// Where trials execute.
     #[arg(long, value_enum, default_value_t = BackendKind::Docker)]
     pub backend: BackendKind,
+    /// Use append-only progress instead of the live terminal dashboard.
+    #[arg(long)]
+    pub plain: bool,
     /// Exit 3 when the verdict is a regression.
     #[arg(long)]
     pub blocking: bool,

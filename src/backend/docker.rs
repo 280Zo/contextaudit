@@ -1,6 +1,7 @@
 //! Runs each trial in a fresh, network-less Docker container.
 
 mod evaluation;
+mod hosted_model;
 mod local_model;
 mod network;
 
@@ -84,6 +85,7 @@ pub struct DockerBackend {
     prewarm: usize,
     shared: Arc<Shared>,
     ollama_port: u16,
+    hosted: tokio::sync::Mutex<Option<Arc<crate::hosted_model::HostService>>>,
 }
 
 impl DockerBackend {
@@ -96,6 +98,7 @@ impl DockerBackend {
             prewarm: prewarm.min(MAX_PREWARM),
             shared: Arc::default(),
             ollama_port: 11434,
+            hosted: Default::default(),
         }
     }
 
@@ -389,6 +392,32 @@ impl Backend for DockerBackend {
         true
     }
 
+    async fn prepare_hosted_model(
+        &self,
+        model: &crate::hosted_model::HostedModel,
+    ) -> Result<(), BackendError> {
+        let mut slot = self.hosted.lock().await;
+        if self.is_closed() {
+            return Err(BackendError::ShutDown);
+        }
+        if slot.is_none() {
+            *slot = Some(Arc::new(crate::hosted_model::HostService::open().await?));
+        }
+        slot.as_ref().expect("started above").ready(model).await?;
+        if self.is_closed() {
+            return Err(BackendError::ShutDown);
+        }
+        Ok(())
+    }
+
+    async fn acquire_hosted_model(
+        &self,
+        image: &ImageRef,
+        model: &crate::hosted_model::HostedModel,
+    ) -> Result<Box<dyn Sandbox>, BackendError> {
+        hosted_model::acquire(self, image, model).await
+    }
+
     async fn acquire_local_model(
         &self,
         image: &ImageRef,
@@ -526,6 +555,11 @@ impl Backend for DockerBackend {
         for handle in tasks {
             let _ = handle.await;
         }
+        let hosted = self.hosted.lock().await.take();
+        let hosted = match hosted {
+            Some(hosted) => hosted.close().await,
+            None => Ok(()),
+        };
         lock(&self.shared.pools).clear();
         let containers = self.remove_labeled(docker).await;
         let networks = if self.shared.evaluation_used.load(Ordering::SeqCst) {
@@ -543,6 +577,7 @@ impl Backend for DockerBackend {
         networks?;
         relay_networks?;
         socket_dirs?;
+        hosted?;
         if self.shared.evaluation_cleanup_failed.load(Ordering::SeqCst) {
             return Err(BackendError::Evaluation(
                 "cleanup failed during an evaluation",

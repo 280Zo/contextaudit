@@ -12,9 +12,11 @@
 
 Measures the real value of your context files, in isolation, with the assistants and logins you already use.
 
+> **Work in progress.** contextaudit is an early alpha. Expect rough edges in setup and real runs. The live dashboard and hosted OpenCode adapter have been tested on Linux; Docker runs on macOS are still unverified.
+
 contextaudit checks whether an AI coding-assistant context file such as AGENTS.md or CLAUDE.md actually helps. It runs the same tasks three ways: with no context file, with the file you have now, and with a new version you want to try. Each trial runs in its own isolated container, and the tool compares pass rate, tokens, cost and time across the three runs so you can see what the new file changes.
 
-This is an alpha (0.1.x). The runner, plain terminal output and the Claude Code and OpenCode adapters work today. Only Claude Code has been used for a real measurement so far. The dashboard is still being built.
+Only Claude Code has been used for a real measurement so far.
 
 ## Install
 
@@ -80,7 +82,9 @@ contextaudit run --pack juice-edit --baseline <dir> --candidate <dir> --assistan
 
 Each task runs three times (`--trials`, default 3) for each of three variants: no context file, baseline and candidate. Every Claude Code trial is a real request, so start small with `--scenario <id> --trials 1`. See [docs/claude-code.md](docs/claude-code.md) for how the tool signs in, and [docs/opencode.md](docs/opencode.md) for OpenCode with a local Ollama model.
 
-Each trial prints one progress line. At the end you get a table comparing the candidate with the baseline (change, estimate, 95% interval and margin for each measure), a verdict of PASS, REVIEW or REGRESSION with the reasons behind it, and the folder holding `summary.json` and the other results.
+In an interactive terminal, the dashboard shows the current trial, its elapsed time and how many trials have finished. Use `--plain` for line-by-line output, which is also the default when input or output is redirected. Plain mode prints each trial's start and finish, with a progress line every 30 seconds while the trial runs.
+
+At the end you get a table comparing the candidate with the baseline (change, estimate, 95% interval and margin for each measure), a verdict of PASS, REVIEW or REGRESSION with the reasons behind it, and the folder holding `summary.json` and the other results. Press Ctrl+C to stop a run. After cleanup, contextaudit prints how many scheduled trials finished and where it saved the partial results.
 
 ### Smoke test without a real assistant
 

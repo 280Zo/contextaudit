@@ -24,7 +24,7 @@ fn error(message: impl ToString) -> BackendError {
 }
 
 /// No world-writable paths. The private parent also excludes host group peers.
-fn socket_dir() -> Result<Arc<tempfile::TempDir>, BackendError> {
+pub(super) fn socket_dir() -> Result<Arc<tempfile::TempDir>, BackendError> {
     let root = tempfile::Builder::new()
         .prefix("contextaudit-gate-")
         .tempdir()
@@ -86,7 +86,12 @@ fn gate_body(
     }
 }
 
-fn trial_body(image: &str, run_id: &str, bind: &str, group: &str) -> ContainerCreateBody {
+pub(super) fn trial_body(
+    image: &str,
+    run_id: &str,
+    bind: &str,
+    group: &str,
+) -> ContainerCreateBody {
     let mut body = container_body(image, run_id);
     let host = body.host_config.as_mut().expect("base host config");
     host.binds = Some(vec![format!("{bind}:/gate:ro")]);

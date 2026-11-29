@@ -29,6 +29,24 @@ pub struct ExecResult {
 /// Where trials run. One backend serves a whole run.
 #[async_trait]
 pub trait Backend: Send + Sync {
+    async fn prepare_hosted_model(
+        &self,
+        _model: &crate::hosted_model::HostedModel,
+    ) -> Result<(), BackendError> {
+        Err(BackendError::Network(
+            "hosted OpenCode requires the local Docker backend".into(),
+        ))
+    }
+
+    async fn acquire_hosted_model(
+        &self,
+        _image: &ImageRef,
+        _model: &crate::hosted_model::HostedModel,
+    ) -> Result<Box<dyn Sandbox>, BackendError> {
+        Err(BackendError::Network(
+            "hosted OpenCode requires the local Docker backend".into(),
+        ))
+    }
     async fn evaluate(
         &self,
         _request: &crate::evaluation::EvaluationRequest,

@@ -254,6 +254,9 @@ pub trait Assistant: Send + Sync {
     fn local_model(&self) -> Option<crate::local_model::LocalModel> {
         None
     }
+    fn hosted_model(&self) -> Option<&crate::hosted_model::HostedModel> {
+        None
+    }
     /// Values that must never appear in logs, errors or results.
     fn secrets(&self) -> Vec<String> {
         Vec::new()
@@ -278,6 +281,9 @@ pub fn build_assistant_with(
     credential: Option<&Credential>,
 ) -> Result<Box<dyn Assistant>, AssistantError> {
     match spec.name.as_str() {
+        "opencode-hosted" => Ok(Box::new(opencode::HostedOpenCode::new(
+            spec.model.as_deref(),
+        )?)),
         mock::NAME => Ok(Box::new(mock::MockAssistant::new(spec.model.as_deref())?)),
         opencode::NAME => Ok(Box::new(opencode::OpenCodeAssistant::new(
             spec.model.as_deref(),

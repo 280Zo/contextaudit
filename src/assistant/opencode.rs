@@ -12,6 +12,82 @@ pub const NAME: &str = "opencode";
 pub(crate) const IMAGE_TAG: &str = "contextaudit/opencode:2.1.3";
 const HOME: &str = "/tmp/opencode-home";
 const LAUNCHER: &str = include_str!("../../assistants/opencode/run.mjs");
+const HOSTED_LAUNCHER: &str = include_str!("../../assistants/opencode/hosted.mjs");
+
+pub(crate) struct HostedOpenCode {
+    selector: String,
+    model: crate::hosted_model::HostedModel,
+    image: ImageRef,
+}
+
+impl HostedOpenCode {
+    pub(crate) fn new(selector: Option<&str>) -> Result<Self, AssistantError> {
+        let selector = selector.ok_or(AssistantError::HostedModelSelector)?;
+        let model = crate::hosted_model::HostedModel::parse(selector)
+            .ok_or(AssistantError::HostedModelSelector)?;
+        Ok(Self {
+            selector: selector.into(),
+            model,
+            image: unresolved_image(),
+        })
+    }
+}
+
+impl Assistant for HostedOpenCode {
+    fn name(&self) -> &str {
+        "opencode-hosted"
+    }
+    fn model(&self) -> Option<&str> {
+        Some(&self.selector)
+    }
+    fn image(&self) -> ImageRef {
+        self.image.clone()
+    }
+    fn native_paths(&self) -> &[&'static str] {
+        &["AGENTS.md"]
+    }
+    fn requires_isolation(&self) -> bool {
+        true
+    }
+    fn hosted_model(&self) -> Option<&crate::hosted_model::HostedModel> {
+        Some(&self.model)
+    }
+    fn local_image_tag(&self) -> Option<String> {
+        Some(IMAGE_TAG.into())
+    }
+    fn use_image(&mut self, image: ImageRef) {
+        self.image = image;
+    }
+    fn stage_files(&self, scenario: &Scenario) -> Vec<StagedFile> {
+        vec![
+            StagedFile {
+                rel_path: ".ctxy/prompt.txt".into(),
+                contents: scenario.prompt.as_bytes().to_vec(),
+            },
+            StagedFile {
+                rel_path: ".ctxy/hosted.mjs".into(),
+                contents: HOSTED_LAUNCHER.as_bytes().to_vec(),
+            },
+        ]
+    }
+    fn invocation(&self, _: &Scenario) -> Invocation {
+        Invocation {
+            argv: vec!["node".into(), ".ctxy/hosted.mjs".into()],
+            env: Vec::new(),
+        }
+    }
+    fn parse_output(&self, exec: &ExecResult) -> AssistantOutput {
+        if exec.truncated {
+            return AssistantOutput::default();
+        }
+        AssistantOutput {
+            response: std::str::from_utf8(&exec.stdout)
+                .unwrap_or_default()
+                .to_owned(),
+            usage: Usage::default(),
+        }
+    }
+}
 
 #[derive(Debug)]
 pub struct OpenCodeAssistant {
@@ -23,10 +99,7 @@ impl OpenCodeAssistant {
     pub fn new(model: Option<&str>) -> Result<Self, AssistantError> {
         Ok(Self {
             model: LocalModel::new(model.ok_or(AssistantError::NeedsModel)?)?,
-            image: ImageRef {
-                name: "contextaudit/opencode".into(),
-                digest: format!("sha256:{}", "0".repeat(64)),
-            },
+            image: unresolved_image(),
         })
     }
 
@@ -65,6 +138,13 @@ impl OpenCodeAssistant {
                 }
             }
         })
+    }
+}
+
+fn unresolved_image() -> ImageRef {
+    ImageRef {
+        name: "contextaudit/opencode".into(),
+        digest: format!("sha256:{}", "0".repeat(64)),
     }
 }
 

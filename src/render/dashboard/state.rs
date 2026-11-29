@@ -1,18 +1,24 @@
 use std::collections::HashMap;
+use std::time::Duration;
 
 use super::DashboardInput;
 use crate::demo::DemoError;
 use crate::events::RunEvent;
 use crate::trial::{Outcome, TrialRecord};
+use crate::variant::Variant;
 use crate::verdict::{Counts, Summary, summarize, validate_grading_identity};
 
 /// Accumulated evidence stays intact; only bounded display copies are sanitized.
 #[derive(Debug)]
 pub struct DashboardState {
     seed: u64,
+    live: bool,
+    elapsed: Duration,
+    cancelling: bool,
     run_id: String,
     scheduled: usize,
     records: Vec<TrialRecord>,
+    variant_counts: [usize; 3],
     summary: Option<Summary>,
     complete: bool,
     skipped: Vec<(String, String)>,
@@ -34,9 +40,13 @@ impl DashboardState {
     pub fn new(seed: u64) -> Self {
         Self {
             seed,
+            live: false,
+            elapsed: Duration::ZERO,
+            cancelling: false,
             run_id: String::new(),
             scheduled: 0,
             records: Vec::new(),
+            variant_counts: [0; 3],
             summary: None,
             complete: false,
             skipped: Vec::new(),
@@ -55,6 +65,30 @@ impl DashboardState {
         }
     }
 
+    pub(super) fn new_live() -> Self {
+        Self {
+            live: true,
+            ..Self::new(0)
+        }
+    }
+
+    pub(super) fn live(&self) -> bool {
+        self.live
+    }
+
+    pub(super) fn elapsed(&self) -> Duration {
+        self.elapsed
+    }
+
+    pub(super) fn cancelling(&self) -> bool {
+        self.cancelling
+    }
+
+    pub(super) fn refresh(&mut self, elapsed: Duration, cancelling: bool) {
+        self.elapsed = elapsed;
+        self.cancelling = cancelling && !self.finalized;
+    }
+
     pub fn apply(&mut self, input: &DashboardInput) -> Result<(), DemoError> {
         if (self.cancelled || self.finalized)
             && matches!(
@@ -67,7 +101,15 @@ impl DashboardState {
         match input {
             DashboardInput::Run(RunEvent::RunStarted { run_id, total }) => {
                 let notices = std::mem::take(&mut self.notices);
-                *self = Self::new(self.seed);
+                let skipped = std::mem::take(&mut self.skipped);
+                *self = if self.live {
+                    Self {
+                        skipped,
+                        ..Self::new_live()
+                    }
+                } else {
+                    Self::new(self.seed)
+                };
                 self.notices = notices;
                 self.run_id = run_id.clone();
                 self.scheduled = *total;
@@ -90,11 +132,14 @@ impl DashboardState {
                     Self::display_text(scenario_id),
                     crate::render::plain::variant_name(*variant),
                 )));
-                self.checks.clear();
-                self.reason = None;
+                if !self.live {
+                    self.checks.clear();
+                    self.reason = None;
+                }
             }
             DashboardInput::Run(RunEvent::TrialFinished { record, .. }) => {
                 self.records.push((**record).clone());
+                self.variant_counts[variant_slot(record.variant)] += 1;
                 self.summary = None;
                 self.complete = false;
                 self.current_trial = None;
@@ -123,17 +168,26 @@ impl DashboardState {
                     })
                     .collect();
                 self.reason = record.error.as_deref().map(Self::display_text);
-                self.summary = calculate_summary(&self.run_id, false, &self.records, self.seed)?;
+                if !self.live {
+                    self.summary =
+                        calculate_summary(&self.run_id, false, &self.records, self.seed)?;
+                }
                 self.select_pair(self.selected_pair);
             }
-            DashboardInput::Run(RunEvent::RunFinished { complete, .. }) => {
+            DashboardInput::Run(RunEvent::RunFinished { summary, complete }) => {
                 if self.cancelled && *complete {
                     return Err(DemoError::InvalidFixture);
                 }
                 self.summary = None;
                 self.complete = false;
-                self.summary =
-                    calculate_summary(&self.run_id, *complete, &self.records, self.seed)?;
+                if self.live {
+                    self.counts = summary.counts.clone();
+                    self.summary = Some(summary.clone());
+                    self.cancelled = !complete;
+                } else {
+                    self.summary =
+                        calculate_summary(&self.run_id, *complete, &self.records, self.seed)?;
+                }
                 self.complete = *complete;
                 self.finalized = true;
                 self.current_trial = None;
@@ -174,6 +228,20 @@ impl DashboardState {
                 }
                 self.notices.push(Self::display_text(message));
             }
+            DashboardInput::Run(RunEvent::Coverage { report }) if self.live => {
+                self.skipped = report
+                    .scenarios
+                    .iter()
+                    .filter(|scenario| !scenario.eligible)
+                    .take(100)
+                    .map(|scenario| {
+                        (
+                            Self::display_text(&scenario.scenario_id),
+                            Self::display_text(&scenario.reason),
+                        )
+                    })
+                    .collect();
+            }
             DashboardInput::Preview { .. } | DashboardInput::Run(RunEvent::Coverage { .. }) => {}
         }
         Ok(())
@@ -184,6 +252,9 @@ impl DashboardState {
     }
     pub fn records(&self) -> &[TrialRecord] {
         &self.records
+    }
+    pub(super) fn variant_count(&self, variant: Variant) -> usize {
+        self.variant_counts[variant_slot(variant)]
     }
     pub fn complete(&self) -> bool {
         self.complete
@@ -290,6 +361,14 @@ fn bounded_text(text: &str, bytes: usize, lines: usize) -> String {
     result
 }
 
+fn variant_slot(variant: Variant) -> usize {
+    match variant {
+        Variant::None => 0,
+        Variant::Baseline => 1,
+        Variant::Candidate => 2,
+    }
+}
+
 pub(crate) fn calculate_summary(
     run_id: &str,
     complete: bool,
@@ -318,4 +397,61 @@ pub(crate) fn calculate_summary(
         seed,
         crate::stats::RESAMPLES,
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::verdict::Verdict;
+
+    #[test]
+    fn live_state_uses_the_runner_summary_and_shows_the_active_trial() {
+        let mut state = DashboardState::new_live();
+        state
+            .apply(&DashboardInput::Run(RunEvent::RunStarted {
+                run_id: "live".into(),
+                total: 3,
+            }))
+            .unwrap();
+        assert!(state.live());
+        state
+            .apply(&DashboardInput::Run(RunEvent::TrialStarted {
+                index: 0,
+                assistant: "mock".into(),
+                model: None,
+                scenario_id: "fixture".into(),
+                variant: Variant::Baseline,
+                trial_index: 0,
+            }))
+            .unwrap();
+        assert!(
+            state
+                .current_trial()
+                .unwrap()
+                .contains("fixture / baseline")
+        );
+        assert!(state.summary().is_none());
+        let summary = Summary {
+            schema: 1,
+            run_id: "live".into(),
+            complete: false,
+            overall: Verdict::Review,
+            pairs: Vec::new(),
+            counts: Counts {
+                total: 1,
+                pass: 1,
+                ..Counts::default()
+            },
+        };
+        state
+            .apply(&DashboardInput::Run(RunEvent::RunFinished {
+                summary,
+                complete: false,
+            }))
+            .unwrap();
+        assert_eq!(state.summary().unwrap().counts.total, 1);
+        assert_eq!(state.counts().pass, 1);
+        assert!(state.current_trial().is_none());
+        assert!(state.cancelled());
+    }
 }

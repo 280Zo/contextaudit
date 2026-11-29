@@ -12,6 +12,7 @@ pub mod demo;
 pub mod error;
 pub mod evaluation;
 pub mod events;
+pub mod hosted_model;
 pub mod local_model;
 pub mod measure;
 pub mod network;

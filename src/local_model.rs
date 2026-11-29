@@ -164,7 +164,7 @@ fn get(addr: SocketAddr, path: &str, timeout: Duration) -> Result<Vec<u8>, Local
     http_body(&reply).ok_or(LocalModelError::BadReply)
 }
 
-fn http_body(reply: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn http_body(reply: &[u8]) -> Option<Vec<u8>> {
     let boundary = reply.windows(4).position(|w| w == b"\r\n\r\n")?;
     if boundary > 64 * 1024 {
         return None;
@@ -199,10 +199,19 @@ fn http_body(reply: &[u8]) -> Option<Vec<u8>> {
         let mut decoded = Vec::new();
         loop {
             let end = body.windows(2).position(|w| w == b"\r\n")?;
-            let size = usize::from_str_radix(std::str::from_utf8(&body[..end]).ok()?, 16).ok()?;
+            let size = http_chunk_size(&body[..end])?;
             body = &body[end + 2..];
             if size == 0 {
-                return (body == b"\r\n").then_some(decoded);
+                loop {
+                    let end = body.windows(2).position(|w| w == b"\r\n")?;
+                    if end == 0 {
+                        return (body.len() == 2).then_some(decoded);
+                    }
+                    if !body[..end].contains(&b':') {
+                        return None;
+                    }
+                    body = &body[end + 2..];
+                }
             }
             let chunk = body.get(..size)?;
             if body.get(size..size.checked_add(2)?)? != b"\r\n" {
@@ -216,6 +225,14 @@ fn http_body(reply: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     Some(body.to_vec())
+}
+
+pub(crate) fn http_chunk_size(line: &[u8]) -> Option<usize> {
+    let size = line.split(|&b| b == b';').next()?;
+    if size.is_empty() || !size.iter().all(u8::is_ascii_hexdigit) {
+        return None;
+    }
+    usize::from_str_radix(std::str::from_utf8(size).ok()?, 16).ok()
 }
 
 #[cfg(test)]

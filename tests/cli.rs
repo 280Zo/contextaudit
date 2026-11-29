@@ -8,6 +8,44 @@ fn bin() -> Command {
     Command::cargo_bin("contextaudit").expect("binary builds")
 }
 
+#[cfg(unix)]
+#[test]
+fn models_lists_exact_opencode_selectors_without_raw_diagnostics() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let tool = dir.path().join("opencode");
+    std::fs::write(
+        &tool,
+        "#!/bin/sh\n[ \"$1\" = models ] || exit 1\nprintf '%s\\n' 'openai/gpt-6.2-astra' 'openai/gpt-6.2-astra-fast' 'ollama/llama3.1:8b' 'invalid banner' 'other/gpt-6.2-astra'\nprintf '%s\\n' 'private diagnostic' >&2\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let result = bin()
+        .env("PATH", dir.path())
+        .arg("models")
+        .assert()
+        .success()
+        .stdout(contains("openai/gpt-6.2-astra\t"))
+        .stdout(contains("openai/gpt-6.2-astra-fast\t"))
+        .stdout(contains("other/gpt-6.2-astra\t"))
+        .stdout(contains("opencode-hosted=openai/gpt-6.2-astra"))
+        .stdout(contains("opencode=llama3.1:8b"));
+    let output = result.get_output();
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("invalid banner"));
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn models_reports_unavailable_opencode() {
+    let dir = tempfile::tempdir().unwrap();
+    bin()
+        .env("PATH", dir.path())
+        .arg("models")
+        .assert()
+        .code(1)
+        .stderr(contains("OpenCode model discovery unavailable"));
+}
+
 #[test]
 fn missing_assistant_is_usage_error() {
     bin()

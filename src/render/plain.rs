@@ -2,6 +2,7 @@
 
 use std::io::{self, Write};
 use std::path::Path;
+use std::time::Instant;
 
 use crate::events::RunEvent;
 use crate::measure::{Change, MeasureId};
@@ -15,12 +16,13 @@ const ERROR_REASON_BYTES: usize = 1024;
 /// Column header above [`measure_line`] rows.
 pub(crate) const MEASURE_HEADER: &str = "measure  change  estimate  interval  margin";
 
-/// Writes one line per finished trial and, at the end, the comparison
+/// Writes trial progress and, at the end, the comparison
 /// tables and verdicts.
 pub struct PlainRenderer<W: Write> {
     out: W,
     total: usize,
     done: usize,
+    active: Option<(usize, Instant)>,
 }
 
 impl<W: Write> PlainRenderer<W> {
@@ -29,10 +31,35 @@ impl<W: Write> PlainRenderer<W> {
             out,
             total: 0,
             done: 0,
+            active: None,
         }
     }
 
     pub fn event(&mut self, event: &RunEvent) -> io::Result<()> {
+        self.progress(event, true)
+    }
+
+    /// Keep progress counters current even while another renderer is visible.
+    pub fn progress(&mut self, event: &RunEvent, visible: bool) -> io::Result<()> {
+        match event {
+            RunEvent::RunStarted { total, .. } => {
+                self.total = *total;
+                self.done = 0;
+                self.active = None;
+            }
+            RunEvent::TrialStarted { index, .. } => {
+                self.active = Some((index + 1, Instant::now()));
+            }
+            RunEvent::TrialFinished { .. } => {
+                self.done += 1;
+                self.active = None;
+            }
+            RunEvent::RunFinished { .. } => self.active = None,
+            _ => {}
+        }
+        if !visible {
+            return Ok(());
+        }
         match event {
             RunEvent::Coverage { report } => {
                 writeln!(
@@ -54,32 +81,67 @@ impl<W: Write> PlainRenderer<W> {
                         bounded_reason(&scenario.reason)
                     )?;
                 }
-                Ok(())
             }
-            RunEvent::RunStarted { total, .. } => {
-                self.total = *total;
-                Ok(())
+            RunEvent::RunStarted { run_id, total } => {
+                writeln!(
+                    self.out,
+                    "Run {}: {total} trials scheduled",
+                    bounded_reason(run_id)
+                )?;
             }
-            RunEvent::Notice { message } => writeln!(self.out, "{message}"),
-            RunEvent::TrialStarted { .. } => Ok(()),
+            RunEvent::Notice { message } => writeln!(self.out, "{message}")?,
+            RunEvent::TrialStarted {
+                index,
+                assistant,
+                model,
+                scenario_id,
+                variant,
+                trial_index,
+            } => {
+                writeln!(
+                    self.out,
+                    "[{}/{}] {} {} {} t{trial_index} started",
+                    index + 1,
+                    self.total,
+                    bounded_reason(&label(assistant, model.as_deref())),
+                    variant_name(*variant),
+                    bounded_reason(scenario_id),
+                )?;
+            }
             RunEvent::TrialFinished { record, .. } => {
-                self.done += 1;
                 let line = trial_line(self.done, self.total, record);
-                writeln!(self.out, "{line}")
+                writeln!(self.out, "{line}")?;
             }
             RunEvent::RunFinished { summary, complete } => {
                 writeln!(self.out)?;
                 writeln!(self.out, "{}", counts_line(&summary.counts))?;
                 if !complete {
-                    writeln!(self.out, "Run cancelled; results are partial.")?;
+                    writeln!(
+                        self.out,
+                        "Run cancelled: {}/{} trials completed. Results are partial.",
+                        summary.counts.total, self.total
+                    )?;
                 }
                 for pair in &summary.pairs {
                     writeln!(self.out)?;
                     self.pair(pair)?;
                 }
-                Ok(())
             }
         }
+        self.out.flush()
+    }
+
+    pub fn heartbeat(&mut self, now: Instant) -> io::Result<()> {
+        if let Some((trial, started)) = self.active {
+            writeln!(
+                self.out,
+                "[{trial}/{}] still running ({}s elapsed)",
+                self.total,
+                now.saturating_duration_since(started).as_secs()
+            )?;
+            self.out.flush()?;
+        }
+        Ok(())
     }
 
     /// Writes the closing `Results: <run_dir>` line and flushes.
@@ -452,6 +514,51 @@ mod tests {
     }
 
     #[test]
+    fn starts_and_heartbeats_are_flushed_before_the_trial_finishes() {
+        use std::io::BufWriter;
+        use std::time::{Duration, Instant};
+
+        let mut renderer = PlainRenderer::new(BufWriter::new(Vec::new()));
+        renderer
+            .event(&RunEvent::RunStarted {
+                run_id: "test".into(),
+                total: 3,
+            })
+            .unwrap();
+        renderer
+            .event(&RunEvent::TrialStarted {
+                index: 0,
+                assistant: "mock".into(),
+                model: Some("aware".into()),
+                scenario_id: "fixture".into(),
+                variant: Variant::None,
+                trial_index: 0,
+            })
+            .unwrap();
+        let start = String::from_utf8_lossy(renderer.out.get_ref());
+        assert!(start.contains("Run test: 3 trials scheduled"));
+        assert!(start.contains("[1/3] mock/aware none fixture t0 started"));
+        renderer
+            .heartbeat(Instant::now() + Duration::from_secs(30))
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(renderer.out.get_ref())
+                .contains("[1/3] still running (30s elapsed)")
+        );
+        renderer
+            .event(&RunEvent::TrialFinished {
+                index: 0,
+                record: Box::new(record()),
+            })
+            .unwrap();
+        let length = renderer.out.get_ref().len();
+        renderer
+            .heartbeat(Instant::now() + Duration::from_secs(60))
+            .unwrap();
+        assert_eq!(renderer.out.get_ref().len(), length);
+    }
+
+    #[test]
     fn run_output_ends_with_results_line() {
         let out = render(&[
             RunEvent::RunStarted {
@@ -467,7 +574,7 @@ mod tests {
                 true,
             ),
         ]);
-        assert!(out.starts_with("[1/30] mock/aware candidate"), "{out}");
+        assert!(out.contains("\n[1/30] mock/aware candidate"), "{out}");
         assert!(
             out.contains("\nVerdict (mock): PASS\n  pass_rate better\n"),
             "{out}"
@@ -485,7 +592,10 @@ mod tests {
             false,
         )]);
         assert!(out.contains("No reliable difference detected"), "{out}");
-        assert!(out.contains("Run cancelled; results are partial."), "{out}");
+        assert!(
+            out.contains("Run cancelled: 0/0 trials completed."),
+            "{out}"
+        );
         assert!(out.contains("Verdict (mock): REVIEW"), "{out}");
     }
 }

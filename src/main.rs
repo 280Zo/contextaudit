@@ -1,6 +1,9 @@
 #![forbid(unsafe_code)]
 
+mod models;
+
 use std::io::IsTerminal;
+use std::time::{Duration, Instant};
 
 use clap::Parser;
 use contextaudit::cli::{
@@ -9,8 +12,10 @@ use contextaudit::cli::{
 };
 use contextaudit::credentials::{self, Credential};
 use contextaudit::error::{ExitCode, RunError};
+use contextaudit::events::RunEvent;
 use contextaudit::pack::installed;
 use contextaudit::pack::securityeval::{self, FetchOutcome};
+use contextaudit::render::dashboard::terminal::LiveDashboard;
 use contextaudit::render::plain::PlainRenderer;
 use contextaudit::runner::RunOptions;
 use tokio_util::sync::CancellationToken;
@@ -38,6 +43,7 @@ fn main() -> std::process::ExitCode {
     let code = match cli.command {
         Command::Demo(args) => demo(args),
         Command::Run(args) => runtime.block_on(run(args)),
+        Command::Models => runtime.block_on(models::list()),
         Command::Pack(PackCommand::Add(args)) => pack_add(&args),
         Command::Pack(PackCommand::List) => pack_list(),
         Command::Pack(PackCommand::Remove(args)) => pack_remove(&args),
@@ -248,18 +254,109 @@ async fn run(args: RunArgs) -> ExitCode {
         Err(code) => return code,
     };
     let cancel = CancellationToken::new();
-    tokio::spawn(watch_ctrl_c(cancel.clone()));
+    let (interrupt, mut interrupts) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(watch_ctrl_c(interrupt.clone()));
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let render_cancel = cancel.clone();
+    let interactive = !args.plain
+        && std::io::stdin().is_terminal()
+        && std::io::stdout().is_terminal()
+        && std::env::var_os("TERM").as_deref() != Some(std::ffi::OsStr::new("dumb"));
     let render = tokio::spawn(async move {
         let mut renderer = PlainRenderer::new(std::io::stdout());
-        while let Some(event) = rx.recv().await {
+        let mut dashboard = if interactive {
+            match LiveDashboard::open() {
+                Ok(dashboard) => Some(dashboard),
+                Err(error) => {
+                    eprintln!("Dashboard unavailable; using plain output: {error}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let mut heartbeat = tokio::time::interval(Duration::from_secs(30));
+        heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut frames = tokio::time::interval(Duration::from_millis(100));
+        frames.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut metadata = Vec::new();
+        loop {
+            let event = tokio::select! {
+                Some(()) = interrupts.recv() => {
+                    if render_cancel.is_cancelled() {
+                        drop(dashboard);
+                        std::process::exit(ExitCode::RunError as i32);
+                    }
+                    render_cancel.cancel();
+                    if dashboard.is_none() {
+                        eprintln!("Cancelling; press Ctrl+C again to exit at once.");
+                    }
+                    continue;
+                }
+                _ = frames.tick(), if dashboard.is_some() => {
+                    if let Some(active) = dashboard.as_mut() {
+                        let refresh = active.poll_interrupt().and_then(|pressed| {
+                            if pressed {
+                                let _ = interrupt.send(());
+                            }
+                            active.draw(render_cancel.is_cancelled())
+                        });
+                        if let Err(error) = refresh {
+                            dashboard = None;
+                            eprintln!("Dashboard unavailable; using plain output: {error}");
+                            for event in metadata.drain(..) {
+                                let _ = renderer.event(&event);
+                            }
+                            if render_cancel.is_cancelled() {
+                                eprintln!("Cancelling; press Ctrl+C again to exit at once.");
+                            } else {
+                                let _ = renderer.heartbeat(Instant::now());
+                            }
+                        }
+                    }
+                    continue;
+                }
+                _ = heartbeat.tick(), if dashboard.is_none() && !render_cancel.is_cancelled() => {
+                    let _ = renderer.heartbeat(Instant::now());
+                    continue;
+                }
+                event = rx.recv() => event,
+            };
+            let Some(event) = event else { break };
             // All-skipped coverage is rendered with the configuration error on
             // stderr below, using the report carried by that same error.
-            if matches!(&event, contextaudit::events::RunEvent::Coverage { report } if report.qualified == 0)
-            {
+            if matches!(&event, RunEvent::Coverage { report } if report.qualified == 0) {
+                continue;
+            }
+            if let Some(active) = dashboard.as_mut() {
+                match active.event(event.clone()) {
+                    Ok(()) if matches!(event, RunEvent::RunFinished { .. }) => {
+                        let _ = active.draw(render_cancel.is_cancelled());
+                        dashboard = None;
+                    }
+                    Ok(()) => {}
+                    Err(error) => {
+                        dashboard = None;
+                        eprintln!("Dashboard unavailable; using plain output: {error}");
+                    }
+                }
+            }
+            if dashboard.is_none() {
+                for event in metadata.drain(..) {
+                    let _ = renderer.event(&event);
+                }
+            } else if matches!(event, RunEvent::Coverage { .. } | RunEvent::Notice { .. }) {
+                metadata.push(event);
                 continue;
             }
             // A closed stdout must not stop the run; artifacts still get written.
+            let _ = renderer.progress(&event, dashboard.is_none());
+            if matches!(event, RunEvent::TrialStarted { .. }) {
+                heartbeat.reset();
+            }
+        }
+        drop(dashboard);
+        for event in metadata {
             let _ = renderer.event(&event);
         }
         renderer
@@ -280,7 +377,7 @@ async fn run(args: RunArgs) -> ExitCode {
             }) = &err
             {
                 let mut renderer = PlainRenderer::new(std::io::stderr());
-                let _ = renderer.event(&contextaudit::events::RunEvent::Coverage {
+                let _ = renderer.event(&RunEvent::Coverage {
                     report: coverage.clone(),
                 });
             }
@@ -296,13 +393,6 @@ async fn run(args: RunArgs) -> ExitCode {
 }
 
 /// First Ctrl+C cancels the run; a second one exits at once.
-async fn watch_ctrl_c(cancel: CancellationToken) {
-    if tokio::signal::ctrl_c().await.is_err() {
-        return;
-    }
-    eprintln!("Cancelling; press Ctrl+C again to exit at once.");
-    cancel.cancel();
-    if tokio::signal::ctrl_c().await.is_ok() {
-        std::process::exit(ExitCode::RunError as i32);
-    }
+async fn watch_ctrl_c(interrupt: tokio::sync::mpsc::UnboundedSender<()>) {
+    while tokio::signal::ctrl_c().await.is_ok() && interrupt.send(()).is_ok() {}
 }

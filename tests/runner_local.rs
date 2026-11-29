@@ -36,6 +36,7 @@ impl Fixture {
             output: dir.path().join("out"),
             backend: BackendKind::Local,
             blocking: false,
+            plain: true,
             claude_login: None,
             scenarios: Vec::new(),
             margins: Vec::new(),
@@ -86,6 +87,36 @@ fn rows(run_dir: &Path) -> Vec<serde_json::Value> {
 
 fn json(path: &Path) -> serde_json::Value {
     serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn cancelled_run_reports_saved_artifacts_when_shutdown_fails() {
+    let fx = Fixture::new();
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let err = run_with_backend(
+        &fx.args,
+        tx,
+        cancel,
+        &RunOptions::default(),
+        Box::new(support::LocalWithStubChecks::new(
+            support::Judge::ShutdownFails,
+        )),
+    )
+    .await
+    .unwrap_err();
+    let dir = fs::read_dir(fx.out())
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let message = err.to_string();
+    assert!(message.contains("scripted shutdown failure"), "{message}");
+    assert!(message.contains("0/30 trials completed"), "{message}");
+    assert!(message.contains(dir.to_str().unwrap()), "{message}");
+    assert_eq!(json(&dir.join("summary.json"))["complete"], false);
 }
 
 #[tokio::test]

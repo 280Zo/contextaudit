@@ -1,4 +1,4 @@
-//! Interactive replay adapter. The reducer, not the terminal, calculates verdicts.
+//! Interactive terminal adapters for replay and live runs.
 use std::io::{self, IsTerminal, Write};
 use std::time::{Duration, Instant};
 
@@ -11,9 +11,10 @@ use ratatui::backend::CrosstermBackend;
 use ratatui::layout::Rect;
 use ratatui::widgets::Paragraph;
 
-use super::{DashboardState, view};
+use super::{DashboardInput, DashboardState, view};
 use crate::demo::replay::{DemoReplay, ReplayCursor};
 use crate::demo::{DemoError, DemoOptions};
+use crate::events::RunEvent;
 
 trait TerminalOps {
     fn raw_enabled(&self) -> io::Result<bool>;
@@ -118,6 +119,55 @@ impl<T: TerminalOps> Guard<T> {
 impl<T: TerminalOps> Drop for Guard<T> {
     fn drop(&mut self) {
         let _ = self.restore();
+    }
+}
+
+pub struct LiveDashboard {
+    terminal: Terminal<CrosstermBackend<io::Stdout>>,
+    _guard: Guard<RealOps>,
+    state: DashboardState,
+    started: Option<Instant>,
+}
+
+impl LiveDashboard {
+    pub fn open() -> io::Result<Self> {
+        let guard = Guard::acquire(RealOps)?;
+        let terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
+        Ok(Self {
+            terminal,
+            _guard: guard,
+            state: DashboardState::new_live(),
+            started: None,
+        })
+    }
+
+    pub fn event(&mut self, event: RunEvent) -> Result<(), DemoError> {
+        match event {
+            RunEvent::TrialStarted { .. } => self.started = Some(Instant::now()),
+            RunEvent::TrialFinished { .. } | RunEvent::RunFinished { .. } => self.started = None,
+            _ => {}
+        }
+        self.state.apply(&DashboardInput::Run(event))
+    }
+
+    pub fn draw(&mut self, cancelling: bool) -> io::Result<()> {
+        self.state.refresh(
+            self.started.map_or(Duration::ZERO, |start| start.elapsed()),
+            cancelling,
+        );
+        self.terminal.draw(|frame| view::draw(frame, &self.state))?;
+        Ok(())
+    }
+
+    pub fn poll_interrupt(&mut self) -> io::Result<bool> {
+        // Raw mode turns Ctrl+C into a key event rather than a process signal.
+        if !event::poll(Duration::ZERO)? {
+            return Ok(false);
+        }
+        Ok(matches!(event::read()?, Event::Key(key)
+            if key.kind == KeyEventKind::Press
+                && key.code == KeyCode::Char('c')
+                && key.modifiers.contains(KeyModifiers::CONTROL)))
     }
 }
 

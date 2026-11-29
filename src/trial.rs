@@ -127,33 +127,45 @@ async fn run_trial_unscrubbed(ctx: &TrialContext<'_>) -> (TrialRecord, Option<St
     };
     let policy = assistant.network_policy();
     let local_model = assistant.local_model();
-    let acquired = match (&local_model, &policy) {
-        (Some(model), _) => {
-            ctx.backend
-                .acquire_local_model(&assistant.image(), model)
-                .await
+    let hosted_model = assistant.hosted_model();
+    let acquired = if let Some(model) = hosted_model {
+        ctx.backend
+            .acquire_hosted_model(&assistant.image(), model)
+            .await
+    } else {
+        match (&local_model, &policy) {
+            (Some(model), _) => {
+                ctx.backend
+                    .acquire_local_model(&assistant.image(), model)
+                    .await
+            }
+            (None, Some(policy)) => {
+                ctx.backend
+                    .acquire_networked(&assistant.image(), policy)
+                    .await
+            }
+            (None, None) => ctx.backend.acquire(&assistant.image()).await,
         }
-        (None, Some(policy)) => {
-            ctx.backend
-                .acquire_networked(&assistant.image(), policy)
-                .await
-        }
-        (None, None) => ctx.backend.acquire(&assistant.image()).await,
     };
     let mut sandbox = match acquired {
         Ok(sandbox) => sandbox,
         Err(err) => return (fail(record, err.to_string()), None),
     };
+    let mut hosted_exec_start = None;
     let executed = match sandbox.put_files(&files).await {
-        Ok(()) => sandbox
-            .exec(&assistant.invocation(ctx.scenario), ctx.timeout)
-            .await
-            .map_err(|err| err.to_string()),
+        Ok(()) => {
+            hosted_exec_start = hosted_model.map(|_| std::time::Instant::now());
+            sandbox
+                .exec(&assistant.invocation(ctx.scenario), ctx.timeout)
+                .await
+                .map_err(|err| err.to_string())
+        }
         Err(err) => Err(err.to_string()),
     };
+    let hosted_exec_elapsed = hosted_exec_start.map(|start| start.elapsed());
     // Read before the sandbox goes away; without evidence a networked trial is not trusted.
     let mut evidence_error = None;
-    if policy.is_some() || local_model.is_some() {
+    if policy.is_some() || local_model.is_some() || hosted_model.is_some() {
         match sandbox.network_evidence().await {
             Ok(evidence) => record.network = evidence,
             Err(err) => evidence_error = Some(format!("network evidence unavailable: {err}")),
@@ -177,7 +189,12 @@ async fn run_trial_unscrubbed(ctx: &TrialContext<'_>) -> (TrialRecord, Option<St
                 grade_independently(&mut record, ctx, bundle).await;
             }
         }
-        Err(message) => record.error = Some(message),
+        Err(message) => {
+            if let Some(elapsed) = hosted_exec_elapsed {
+                record.elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+            }
+            record.error = Some(message);
+        }
     }
     if let Some(window) = window
         && let Some(message) = window_problem(window, &record.usage)

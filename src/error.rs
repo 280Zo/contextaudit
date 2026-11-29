@@ -34,7 +34,11 @@ pub enum ParseError {
 /// Errors from building an assistant adapter.
 #[derive(Debug, thiserror::Error)]
 pub enum AssistantError {
-    #[error("unknown assistant {0:?}: expected one of mock, claude-code, opencode")]
+    #[error("hosted OpenCode requires an exact provider/model selector")]
+    HostedModelSelector,
+    #[error(
+        "unknown assistant {0:?}: expected one of mock, claude-code, opencode, opencode-hosted"
+    )]
     Unknown(String),
     #[error(
         "the claude-code assistant can only be built with a credential, which the run finds first"
@@ -292,8 +296,7 @@ pub enum BackendError {
     },
 }
 
-/// Errors that stop a run. Every variant except `Io` and `Json` (and a
-/// `Backend` error from shutdown) happens before the run folder exists.
+/// Errors that stop a run.
 #[derive(Debug, thiserror::Error)]
 pub enum RunError {
     #[error(
@@ -327,6 +330,17 @@ pub enum RunError {
     NeedsIsolation(String),
     #[error(transparent)]
     Backend(#[from] BackendError),
+    #[error(
+        "backend cleanup failed: {source}\nRun ended incomplete: {completed}/{scheduled} trials completed.\nPartial results: {run_dir}",
+        run_dir = .run_dir.display()
+    )]
+    Shutdown {
+        #[source]
+        source: BackendError,
+        run_dir: std::path::PathBuf,
+        completed: usize,
+        scheduled: usize,
+    },
     #[error("cannot {op} {path:?}: {source}")]
     Io {
         op: &'static str,
