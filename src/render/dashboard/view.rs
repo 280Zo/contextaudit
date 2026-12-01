@@ -50,7 +50,16 @@ pub fn draw(frame: &mut Frame<'_>, state: &DashboardState) {
 
 fn full(frame: &mut Frame<'_>, area: Rect, state: &DashboardState) {
     let shown = pair(state).map(|p| measures(p, state.records()));
-    let table_rows = shown.as_ref().map_or(7, |m| m.shown.len() as u16 + 1);
+    let live_table = shown.is_none() && state.live() && !state.records().is_empty();
+    let fallback_rows = if live_table {
+        // Header, one row per task, and the total.
+        (state.task_progress().len() as u16 + 2).clamp(4, 12)
+    } else {
+        7
+    };
+    let table_rows = shown
+        .as_ref()
+        .map_or(fallback_rows, |m| m.shown.len() as u16 + 1);
     let [
         banner,
         head,
@@ -88,6 +97,7 @@ fn full(frame: &mut Frame<'_>, area: Rect, state: &DashboardState) {
                 notes,
             );
         }
+        None if live_table => frame.render_widget(live_task_table(state), body.union(notes)),
         _ => frame.render_widget(
             Paragraph::new(empty_lines(state)).wrap(Wrap { trim: false }),
             body.union(notes),
@@ -99,12 +109,8 @@ fn full(frame: &mut Frame<'_>, area: Rect, state: &DashboardState) {
         let block = panel("Run information");
         let inner = block.inner(left);
         frame.render_widget(block, left);
-        let lines: Vec<_> = state
-            .notices()
-            .iter()
-            .map(|notice| Line::raw(flat(notice)))
-            .collect();
-        frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+        let lines = run_information_lines(state, usize::from(inner.height));
+        frame.render_widget(Paragraph::new(lines), inner);
     } else {
         let [task, response] =
             Layout::vertical([Constraint::Ratio(2, 5), Constraint::Ratio(3, 5)]).areas(left);
@@ -158,6 +164,23 @@ fn compact(frame: &mut Frame<'_>, area: Rect, state: &DashboardState) {
         let mut lines = vec![running_line(state), controls_line(state), count_line(state)];
         if pair(state).is_some() {
             lines.push(pair_line(state));
+        } else {
+            let cell = |(pass, done): (usize, usize)| {
+                if done == 0 {
+                    "—".to_owned()
+                } else {
+                    format!("{pass}/{done}")
+                }
+            };
+            for (id, [none, baseline, candidate]) in state.task_progress() {
+                lines.push(Line::raw(format!(
+                    " {}  none {} · baseline {} · candidate {}",
+                    flat(&id),
+                    cell(none),
+                    cell(baseline),
+                    cell(candidate)
+                )));
+            }
         }
         lines.extend(observation_lines(state).into_iter().take(2));
         lines.extend(state.notices().iter().map(|notice| Line::raw(flat(notice))));
@@ -365,6 +388,102 @@ fn table(rows: &[Measure], width: u16) -> Table<'static> {
         .style(Style::new().bg(PANEL))
 }
 
+fn progress_cell((pass, done): (usize, usize)) -> Cell<'static> {
+    if done == 0 {
+        return Cell::from("—").style(Style::new().fg(MUTED));
+    }
+    let color = if pass == 0 { RED } else { GREEN };
+    Cell::from(format!("{pass}/{done} pass")).style(Style::new().fg(color))
+}
+
+/// Passes so far per task and variant, before the final verdict exists.
+fn live_task_table(state: &DashboardState) -> Table<'static> {
+    let tasks = state.task_progress();
+    let head = Style::new().fg(MUTED).bold();
+    let header = Row::new(
+        ["Task", "No file", "Baseline", "Candidate"].map(|title| Cell::from(title).style(head)),
+    );
+    let mut total = [(0, 0); 3];
+    let mut body: Vec<Row<'static>> = tasks
+        .iter()
+        .map(|(id, cells)| {
+            for (sum, cell) in total.iter_mut().zip(cells) {
+                sum.0 += cell.0;
+                sum.1 += cell.1;
+            }
+            Row::new(
+                std::iter::once(Cell::from(flat(id)))
+                    .chain(cells.iter().copied().map(progress_cell)),
+            )
+        })
+        .collect();
+    body.push(
+        Row::new(
+            std::iter::once(Cell::from("All tasks").style(Style::new().bold()))
+                .chain(total.into_iter().map(progress_cell)),
+        )
+        .style(Style::new().bold()),
+    );
+    Table::new(
+        body,
+        [
+            Constraint::Min(18),
+            Constraint::Length(12),
+            Constraint::Length(12),
+            Constraint::Length(12),
+        ],
+    )
+    .header(header)
+    .column_spacing(2)
+    .style(Style::new().bg(PANEL))
+}
+
+/// Run id, then the most recent finished trials, newest first.
+fn run_information_lines(state: &DashboardState, height: usize) -> Vec<Line<'static>> {
+    let mut lines = vec![
+        Line::from(vec![
+            Span::styled("Run ", Style::new().fg(MUTED)),
+            Span::raw(flat(state.run_id())),
+        ]),
+        Line::styled("Latest trials", Style::new().fg(BLUE).bold()),
+    ];
+    let tokens = |n: Option<u64>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
+    for record in state.records().iter().rev().take(height.saturating_sub(2)) {
+        let (word, color) = match record.outcome {
+            crate::trial::Outcome::Pass => ("PASS", GREEN),
+            crate::trial::Outcome::Fail => ("FAIL", RED),
+            crate::trial::Outcome::Error => ("ERROR", AMBER),
+            crate::trial::Outcome::Contaminated => ("CONTAMINATED", AMBER),
+        };
+        lines.push(Line::from(vec![
+            Span::styled(format!("{word:<5} "), Style::new().fg(color).bold()),
+            Span::raw(format!(
+                "{} · {} · t{} ",
+                flat(&record.scenario_id),
+                crate::render::plain::variant_name(record.variant),
+                record.trial_index
+            )),
+            Span::styled(
+                format!(
+                    "{:.1}s in={} out={}",
+                    record.elapsed_ms as f64 / 1000.0,
+                    tokens(record.usage.total_input_tokens()),
+                    tokens(record.usage.output_tokens)
+                ),
+                Style::new().fg(MUTED),
+            ),
+        ]));
+    }
+    if state.records().is_empty() {
+        lines.push(Line::styled(
+            "No trials finished yet",
+            Style::new().fg(MUTED),
+        ));
+    }
+    lines.extend(state.notices().iter().map(|notice| Line::raw(flat(notice))));
+    lines
+}
+
 fn compact_measure(m: &Measure) -> Line<'static> {
     Line::from(vec![
         Span::raw(format!(
@@ -466,17 +585,22 @@ fn preview(frame: &mut Frame<'_>, area: Rect, title: &'static str, text: &str, s
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
+/// `head` is `name: status`, with the lowercase names from `CheckStatus::name`.
+fn check_glyph(head: &str) -> (&'static str, Color) {
+    match head.rsplit_once(": ").map(|(_, status)| status) {
+        Some("pass") => ("✓", GREEN),
+        Some("fail") => ("✕", RED),
+        _ => ("!", AMBER),
+    }
+}
+
 fn observation_lines(state: &DashboardState) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     for check in state.checks() {
         let (head, detail) = check
             .split_once(" — ")
             .map_or((check.as_str(), ""), |(h, d)| (h, d));
-        let (glyph, color) = match head.rsplit_once(": ").map(|(_, status)| status) {
-            Some("Pass") => ("✓", GREEN),
-            Some("Fail") => ("✕", RED),
-            _ => ("!", AMBER),
-        };
+        let (glyph, color) = check_glyph(head);
         lines.push(Line::from(vec![
             Span::styled(format!("{glyph} "), Style::new().fg(color).bold()),
             Span::raw(flat(head)),
@@ -588,4 +712,53 @@ fn count_line(state: &DashboardState) -> Line<'static> {
         ),
         Style::new().fg(MUTED),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_screen_shows_task_table_and_recent_trials() {
+        use crate::events::RunEvent;
+        use crate::render::dashboard::DashboardInput;
+        use crate::render::dashboard::state::test_record;
+        use crate::trial::Outcome;
+
+        let mut state = DashboardState::new_live();
+        state
+            .apply(&DashboardInput::Run(RunEvent::RunStarted {
+                run_id: "20261129T000000Z-abcd".into(),
+                total: 3,
+            }))
+            .unwrap();
+        state
+            .apply(&DashboardInput::Run(RunEvent::TrialFinished {
+                index: 0,
+                record: Box::new(test_record("product-search", Variant::None, Outcome::Pass)),
+            }))
+            .unwrap();
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        terminal.draw(|frame| draw(frame, &state)).unwrap();
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        assert!(text.contains("product-search"), "{text}");
+        assert!(text.contains("1/1"), "{text}");
+        assert!(text.contains("20261129T000000Z-abcd"), "{text}");
+        assert!(text.contains("PASS"), "{text}");
+        assert!(!text.contains("Verdicts are calculated"), "{text}");
+    }
+
+    #[test]
+    fn check_glyphs_follow_lowercase_status_names() {
+        assert_eq!(check_glyph("functional: pass"), ("✓", GREEN));
+        assert_eq!(check_glyph("domain: fail"), ("✕", RED));
+        assert_eq!(check_glyph("domain: unscored"), ("!", AMBER));
+    }
 }

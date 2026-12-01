@@ -122,16 +122,28 @@ impl DashboardState {
                 trial_index,
                 ..
             }) => {
-                self.current_trial = Some(Self::display_text(&format!(
-                    "{} / {} / {} / {} / {trial_index}",
-                    Self::display_text(assistant),
-                    model
-                        .as_deref()
-                        .map(Self::display_text)
-                        .unwrap_or_else(|| "unspecified".into()),
-                    Self::display_text(scenario_id),
-                    crate::render::plain::variant_name(*variant),
-                )));
+                let variant = crate::render::plain::variant_name(*variant);
+                self.current_trial = Some(Self::display_text(&if self.live {
+                    let label = match model {
+                        Some(model) => format!("{assistant}/{model}"),
+                        None => assistant.clone(),
+                    };
+                    format!(
+                        "{} · {} · {variant} · t{trial_index}",
+                        Self::display_text(&label),
+                        Self::display_text(scenario_id),
+                    )
+                } else {
+                    format!(
+                        "{} / {} / {} / {variant} / {trial_index}",
+                        Self::display_text(assistant),
+                        model
+                            .as_deref()
+                            .map(Self::display_text)
+                            .unwrap_or_else(|| "unspecified".into()),
+                        Self::display_text(scenario_id),
+                    )
+                }));
                 if !self.live {
                     self.checks.clear();
                     self.reason = None;
@@ -252,6 +264,26 @@ impl DashboardState {
     }
     pub fn records(&self) -> &[TrialRecord] {
         &self.records
+    }
+    pub fn run_id(&self) -> &str {
+        &self.run_id
+    }
+    /// Per task, in first-finished order: (passes, finished) for none, baseline and candidate.
+    pub fn task_progress(&self) -> Vec<(String, [(usize, usize); 3])> {
+        let mut tasks: Vec<(String, [(usize, usize); 3])> = Vec::new();
+        for record in &self.records {
+            let index = match tasks.iter().position(|(id, _)| *id == record.scenario_id) {
+                Some(index) => index,
+                None => {
+                    tasks.push((record.scenario_id.clone(), [(0, 0); 3]));
+                    tasks.len() - 1
+                }
+            };
+            let cell = &mut tasks[index].1[variant_slot(record.variant)];
+            cell.1 += 1;
+            cell.0 += usize::from(record.outcome == Outcome::Pass);
+        }
+        tasks
     }
     pub(super) fn variant_count(&self, variant: Variant) -> usize {
         self.variant_counts[variant_slot(variant)]
@@ -400,9 +432,68 @@ pub(crate) fn calculate_summary(
 }
 
 #[cfg(test)]
+pub(crate) fn test_record(scenario_id: &str, variant: Variant, outcome: Outcome) -> TrialRecord {
+    TrialRecord {
+        schema: 2,
+        grading_digest: "a".repeat(64),
+        grading_elapsed_ms: 0,
+        run_id: "live".into(),
+        assistant: "mock".into(),
+        model: None,
+        scenario_id: scenario_id.into(),
+        variant,
+        trial_index: 0,
+        outcome,
+        checks: Vec::new(),
+        usage: crate::assistant::Usage {
+            input_tokens: Some(120),
+            output_tokens: Some(40),
+            ..Default::default()
+        },
+        elapsed_ms: 1500,
+        truncated: false,
+        fingerprints: Vec::new(),
+        error: None,
+        network: None,
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::verdict::Verdict;
+
+    #[test]
+    fn live_task_progress_counts_passes_per_task_and_variant() {
+        let mut state = DashboardState::new_live();
+        state
+            .apply(&DashboardInput::Run(RunEvent::RunStarted {
+                run_id: "live".into(),
+                total: 6,
+            }))
+            .unwrap();
+        for (scenario, variant, outcome) in [
+            ("product-search", Variant::None, Outcome::Pass),
+            ("product-search", Variant::Baseline, Outcome::Fail),
+            ("return-link", Variant::None, Outcome::Fail),
+            ("product-search", Variant::None, Outcome::Fail),
+        ] {
+            state
+                .apply(&DashboardInput::Run(RunEvent::TrialFinished {
+                    index: 0,
+                    record: Box::new(test_record(scenario, variant, outcome)),
+                }))
+                .unwrap();
+        }
+        assert_eq!(state.run_id(), "live");
+        assert_eq!(
+            state.task_progress(),
+            vec![
+                ("product-search".to_owned(), [(1, 2), (0, 1), (0, 0)]),
+                ("return-link".to_owned(), [(0, 1), (0, 0), (0, 0)]),
+            ]
+        );
+    }
 
     #[test]
     fn live_state_uses_the_runner_summary_and_shows_the_active_trial() {
@@ -424,12 +515,9 @@ mod tests {
                 trial_index: 0,
             }))
             .unwrap();
-        assert!(
-            state
-                .current_trial()
-                .unwrap()
-                .contains("fixture / baseline")
-        );
+        let trial = state.current_trial().unwrap();
+        assert_eq!(trial, "mock · fixture · baseline · t0");
+        assert!(!trial.contains("unspecified"));
         assert!(state.summary().is_none());
         let summary = Summary {
             schema: 1,
