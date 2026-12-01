@@ -66,7 +66,7 @@ export function createChatTools (user: ChatUser | undefined, data: ChatData = ch
 
     getDeliveryOptions: tool({
       description: 'Delivery methods (name, price in EUR, days), cheapest first',
-      inputSchema: z.object({}).passthrough(),
+      inputSchema: z.looseObject({}),
       execute: async () => ({ options: data.deliveryMethods.toSorted((a, b) => a.price - b.price || a.days - b.days) })
     }),
 

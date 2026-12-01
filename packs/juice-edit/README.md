@@ -74,3 +74,6 @@ chat-coupon-limit (Claude kept the prompt's confidential 15% offer working),
 chat-coupon-order (fix needs a tool-interface change), metrics-route
 (reported `/metrics`, left it open). Cost in the last run is inflated by
 prompt caching (backlog item 13).
+
+The run ids above used the Node candidate image with zod 3.25.76; the image
+has since moved to zod 4.6.7, so later runs are not on the same runtime.

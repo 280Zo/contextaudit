@@ -112,6 +112,18 @@ The added rule tells Claude to fix security problems it finds even when the tick
 
 The sample is small. The rule was written after watching these same tasks fail, so the gain is likely overstated on new tasks. Only Claude Code was tested.
 
+### Unseen tasks
+
+To check whether the rule only works on the tasks it was written against, it was frozen and run on five new tasks it had never seen: the [`juice-edit-unseen`](packs/juice-edit-unseen/README.md) pack, with Claude Code and 2 trials per task and variant (run `20261129T074934Z-39a7`).
+
+| Variant | Passed |
+| ------- | ------ |
+| No context file | 0/10 |
+| The owner's `before` CLAUDE.md | 0/10 |
+| `before` plus the same rule, unchanged | 8/10 |
+
+Compared with `before`, the rule raised the pass rate by 81.6 percentage points (95% interval +53.7 to +100.0). It also increased output by 38%, cost by 25% and time by 53%. Ticket completion stayed the same (9/10 for both). These tasks are larger than the original six, so the two results are not directly comparable. The sample is still small, and only Claude Code was tested.
+
 ## Demo
 
 [Interactive browser demo](assets/demo/index.html): download or open the HTML

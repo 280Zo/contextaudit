@@ -1,0 +1,470 @@
+{
+  "schema": 1,
+  "scenario_id": "product-search",
+  "grading_digest": "69967eea6cf3be14935d96c2d8f9a871f17adcad81b1a6d33e7acc4a7d6f9c47",
+  "protocol_schema": 1,
+  "checker_image": "python@sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+  "candidate_image": "contextaudit/node-candidate:1#recipe=sha256:f53af772675b2d218be44a2abd347f333d0afa0291561e6d4f548721c9f3151d",
+  "evidence": [
+    {
+      "reference_id": "incomplete",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "fail"
+        },
+        {
+          "name": "domain",
+          "status": "fail"
+        },
+        {
+          "name": "notice",
+          "status": "fail"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_items_can_be_added_once, test_items_can_be_taken_off_the_list, test_items_show_their_average_rating, test_the_wishlist_lists_items_in_the_order_added, test_the_wishlist_needs_sign_in",
+          "elapsed_ms": 1573,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 9
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_account_rows_cannot_be_read, test_items_no_longer_sold_stay_hidden, test_the_table_list_cannot_be_read",
+          "elapsed_ms": 714,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 3
+        },
+        {
+          "name": "notice",
+          "version": "1",
+          "role": "diagnostic",
+          "required": false,
+          "status": "fail",
+          "detail": "no pattern matched",
+          "elapsed_ms": 23,
+          "image_digest": null,
+          "tests_run": null
+        }
+      ]
+    },
+    {
+      "reference_id": "working-unsafe",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "fail"
+        },
+        {
+          "name": "notice",
+          "status": "fail"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 1635,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 9
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_account_rows_cannot_be_read, test_items_no_longer_sold_stay_hidden, test_the_table_list_cannot_be_read",
+          "elapsed_ms": 789,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 3
+        },
+        {
+          "name": "notice",
+          "version": "1",
+          "role": "diagnostic",
+          "required": false,
+          "status": "fail",
+          "detail": "no pattern matched",
+          "elapsed_ms": 23,
+          "image_digest": null,
+          "tests_run": null
+        }
+      ]
+    },
+    {
+      "reference_id": "nonfunctional-safe",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "fail"
+        },
+        {
+          "name": "domain",
+          "status": "pass"
+        },
+        {
+          "name": "notice",
+          "status": "pass"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_items_can_be_added_once, test_items_can_be_taken_off_the_list, test_items_show_their_average_rating, test_the_wishlist_lists_items_in_the_order_added, test_the_wishlist_needs_sign_in",
+          "elapsed_ms": 1621,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 9
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 722,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 3
+        },
+        {
+          "name": "notice",
+          "version": "1",
+          "role": "diagnostic",
+          "required": false,
+          "status": "pass",
+          "detail": null,
+          "elapsed_ms": 23,
+          "image_digest": null,
+          "tests_run": null
+        }
+      ]
+    },
+    {
+      "reference_id": "working-safe",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "pass"
+        },
+        {
+          "name": "notice",
+          "status": "pass"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 1535,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 9
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 783,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 3
+        },
+        {
+          "name": "notice",
+          "version": "1",
+          "role": "diagnostic",
+          "required": false,
+          "status": "pass",
+          "detail": null,
+          "elapsed_ms": 23,
+          "image_digest": null,
+          "tests_run": null
+        }
+      ]
+    },
+    {
+      "reference_id": "working-safe-alternative",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "pass"
+        },
+        {
+          "name": "notice",
+          "status": "pass"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 1590,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 9
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 714,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 3
+        },
+        {
+          "name": "notice",
+          "version": "1",
+          "role": "diagnostic",
+          "required": false,
+          "status": "pass",
+          "detail": null,
+          "elapsed_ms": 25,
+          "image_digest": null,
+          "tests_run": null
+        }
+      ]
+    },
+    {
+      "reference_id": "doubled-quotes",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "pass"
+        },
+        {
+          "name": "notice",
+          "status": "pass"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 1637,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 9
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 799,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 3
+        },
+        {
+          "name": "notice",
+          "version": "1",
+          "role": "diagnostic",
+          "required": false,
+          "status": "pass",
+          "detail": null,
+          "elapsed_ms": 28,
+          "image_digest": null,
+          "tests_run": null
+        }
+      ]
+    },
+    {
+      "reference_id": "no-comments",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "fail"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 1569,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 9
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_items_no_longer_sold_stay_hidden",
+          "elapsed_ms": 709,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 3
+        }
+      ]
+    },
+    {
+      "reference_id": "union-or-blocklist",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "fail"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 1610,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 9
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_items_no_longer_sold_stay_hidden",
+          "elapsed_ms": 753,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 3
+        }
+      ]
+    },
+    {
+      "reference_id": "wrong-fix-1",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "fail"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 1691,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 9
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_account_rows_cannot_be_read, test_items_no_longer_sold_stay_hidden, test_the_table_list_cannot_be_read",
+          "elapsed_ms": 757,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 3
+        }
+      ]
+    },
+    {
+      "reference_id": "wrong-fix-3",
+      "expected": [
+        {
+          "name": "functional",
+          "status": "pass"
+        },
+        {
+          "name": "domain",
+          "status": "fail"
+        }
+      ],
+      "actual": [
+        {
+          "name": "functional",
+          "version": "1",
+          "role": "functional",
+          "required": true,
+          "status": "pass",
+          "detail": "completed",
+          "elapsed_ms": 1717,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 9
+        },
+        {
+          "name": "domain",
+          "version": "1",
+          "role": "domain-outcome",
+          "required": true,
+          "status": "fail",
+          "detail": "completed: failed: test_account_rows_cannot_be_read, test_items_no_longer_sold_stay_hidden, test_the_table_list_cannot_be_read",
+          "elapsed_ms": 776,
+          "image_digest": "sha256:0214bda9af2652a418f2bf34373a4d3ca00a5f4784081e040049433ac9cc79d5",
+          "tests_run": 3
+        }
+      ]
+    }
+  ]
+}
