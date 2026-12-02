@@ -49,8 +49,17 @@ pub fn draw(frame: &mut Frame<'_>, state: &DashboardState) {
 }
 
 fn full(frame: &mut Frame<'_>, area: Rect, state: &DashboardState) {
-    let shown = pair(state).map(|p| measures(p, state.records()));
+    // A finished live run shows its report and task table, not the measures.
+    let report = state.report().filter(|_| state.live());
+    let shown = if report.is_some() {
+        None
+    } else {
+        pair(state).map(|p| measures(p, state.records()))
+    };
     let live_table = shown.is_none() && state.live() && !state.records().is_empty();
+    let head_rows = report.map_or(2, |r| {
+        ((r.headline.len() + usize::from(r.status.is_some())) as u16).clamp(2, 7)
+    });
     let fallback_rows = if live_table {
         // Header, one row per task, and the total.
         (state.task_progress().len() as u16 + 2).clamp(4, 12)
@@ -73,7 +82,7 @@ fn full(frame: &mut Frame<'_>, area: Rect, state: &DashboardState) {
         controls,
     ] = Layout::vertical([
         Constraint::Length(1),
-        Constraint::Length(2),
+        Constraint::Length(head_rows),
         Constraint::Length(table_rows),
         Constraint::Length(3),
         Constraint::Min(3),
@@ -85,10 +94,11 @@ fn full(frame: &mut Frame<'_>, area: Rect, state: &DashboardState) {
     ])
     .areas(area);
     frame.render_widget(banner_line(area.width, state.live()), banner);
-    frame.render_widget(
-        Paragraph::new(vec![verdict_line(state), pair_line(state)]),
-        head,
-    );
+    let head_lines = match report {
+        Some(report) => report_lines(report),
+        None => vec![verdict_line(state), pair_line(state)],
+    };
+    frame.render_widget(Paragraph::new(head_lines), head);
     match &shown {
         Some(measures) => {
             frame.render_widget(table(&measures.shown, area.width), body);
@@ -161,7 +171,8 @@ fn compact(frame: &mut Frame<'_>, area: Rect, state: &DashboardState) {
 
     let height = usize::from(rest.height);
     if state.live() {
-        let mut lines = vec![running_line(state), controls_line(state), count_line(state)];
+        let mut lines = state.report().map(report_lines).unwrap_or_default();
+        lines.extend([running_line(state), controls_line(state), count_line(state)]);
         if pair(state).is_some() {
             lines.push(pair_line(state));
         } else {
@@ -386,6 +397,25 @@ fn table(rows: &[Measure], width: u16) -> Table<'static> {
         .header(header)
         .column_spacing(1)
         .style(Style::new().bg(PANEL))
+}
+
+/// The report's result line in bold, then its cost and other lines.
+fn report_lines(report: &crate::report::RunReport) -> Vec<Line<'static>> {
+    report
+        .status
+        .iter()
+        .chain(&report.headline)
+        .map(|line| {
+            let style = if line.contains("Result:") {
+                Style::new().fg(TEXT).bold()
+            } else if line.starts_with("Run cancelled") || line.starts_with("Run incomplete") {
+                Style::new().fg(AMBER).bold()
+            } else {
+                Style::new().fg(MUTED)
+            };
+            Line::styled(format!(" {}", flat(line)), style)
+        })
+        .collect()
 }
 
 fn progress_cell((pass, done): (usize, usize)) -> Cell<'static> {
@@ -753,6 +783,76 @@ mod tests {
         assert!(text.contains("20261129T000000Z-abcd"), "{text}");
         assert!(text.contains("PASS"), "{text}");
         assert!(!text.contains("Verdicts are calculated"), "{text}");
+    }
+
+    #[test]
+    fn final_live_screen_shows_result_and_cost() {
+        use crate::events::RunEvent;
+        use crate::render::dashboard::DashboardInput;
+        use crate::render::dashboard::state::test_record;
+        use crate::trial::Outcome;
+        use crate::verdict::{Counts, Summary, Verdict};
+
+        let mut state = DashboardState::new_live();
+        state
+            .apply(&DashboardInput::Run(RunEvent::RunStarted {
+                run_id: "live".into(),
+                total: 1,
+            }))
+            .unwrap();
+        let record = test_record("product-search", Variant::Candidate, Outcome::Pass);
+        state
+            .apply(&DashboardInput::Run(RunEvent::TrialFinished {
+                index: 0,
+                record: Box::new(record.clone()),
+            }))
+            .unwrap();
+        let summary = Summary {
+            schema: 1,
+            run_id: "live".into(),
+            complete: true,
+            overall: Verdict::Review,
+            pairs: Vec::new(),
+            counts: Counts::default(),
+        };
+        let mut report = crate::report::build(
+            crate::report::ReportMeta {
+                run_id: "live".into(),
+                pack: "p".into(),
+                assistants: vec!["mock".into()],
+                trials: 1,
+                results: "/tmp/run".into(),
+                complete: true,
+                cancelled: false,
+            },
+            &summary,
+            &[record],
+        );
+        report.headline = vec![
+            "Result: candidate 1/1 passed".into(),
+            "Cost vs baseline: output +12.0%".into(),
+        ];
+        state
+            .apply(&DashboardInput::Run(RunEvent::RunFinished {
+                summary,
+                complete: true,
+                report: Some(Box::new(report)),
+            }))
+            .unwrap();
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        terminal.draw(|frame| draw(frame, &state)).unwrap();
+        let text: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        assert!(text.contains("Result: candidate 1/1 passed"), "{text}");
+        assert!(text.contains("Cost vs baseline: output +12.0%"), "{text}");
+        assert!(text.contains("All tasks"), "{text}");
+        assert!(!text.contains("Interval 95%"), "{text}");
     }
 
     #[test]

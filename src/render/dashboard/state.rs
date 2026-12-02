@@ -13,6 +13,7 @@ use crate::verdict::{Counts, Summary, summarize, validate_grading_identity};
 pub struct DashboardState {
     seed: u64,
     live: bool,
+    report: Option<crate::report::RunReport>,
     elapsed: Duration,
     cancelling: bool,
     run_id: String,
@@ -41,6 +42,7 @@ impl DashboardState {
         Self {
             seed,
             live: false,
+            report: None,
             elapsed: Duration::ZERO,
             cancelling: false,
             run_id: String::new(),
@@ -186,7 +188,14 @@ impl DashboardState {
                 }
                 self.select_pair(self.selected_pair);
             }
-            DashboardInput::Run(RunEvent::RunFinished { summary, complete }) => {
+            DashboardInput::Run(RunEvent::RunFinished {
+                summary,
+                complete,
+                report,
+            }) => {
+                if self.live {
+                    self.report = report.as_deref().cloned();
+                }
                 if self.cancelled && *complete {
                     return Err(DemoError::InvalidFixture);
                 }
@@ -264,6 +273,10 @@ impl DashboardState {
     }
     pub fn records(&self) -> &[TrialRecord] {
         &self.records
+    }
+    /// The run's final report, once a live run has finished.
+    pub fn report(&self) -> Option<&crate::report::RunReport> {
+        self.report.as_ref()
     }
     pub fn run_id(&self) -> &str {
         &self.run_id
@@ -535,6 +548,7 @@ mod tests {
             .apply(&DashboardInput::Run(RunEvent::RunFinished {
                 summary,
                 complete: false,
+                report: None,
             }))
             .unwrap();
         assert_eq!(state.summary().unwrap().counts.total, 1);

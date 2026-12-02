@@ -33,5 +33,7 @@ pub enum RunEvent {
     RunFinished {
         summary: Summary,
         complete: bool,
+        /// The readable result also written to `report.md`; `None` in replays.
+        report: Option<Box<crate::report::RunReport>>,
     },
 }

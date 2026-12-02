@@ -101,6 +101,7 @@ fn all_cases_compute_expected_states() {
                 DashboardInput::Run(RunEvent::RunFinished {
                     summary: emitted,
                     complete,
+                    ..
                 }) => {
                     assert_eq!(emitted, summary);
                     assert_eq!(*complete, state.complete());

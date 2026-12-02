@@ -112,8 +112,18 @@ impl<W: Write> PlainRenderer<W> {
                 let line = trial_line(self.done, self.total, record);
                 writeln!(self.out, "{line}")?;
             }
-            RunEvent::RunFinished { summary, complete } => {
+            RunEvent::RunFinished {
+                summary,
+                complete,
+                report,
+            } => {
                 writeln!(self.out)?;
+                if let Some(report) = report {
+                    for line in report.terminal_lines() {
+                        writeln!(self.out, "{line}")?;
+                    }
+                    writeln!(self.out)?;
+                }
                 writeln!(self.out, "{}", counts_line(&summary.counts))?;
                 if !complete {
                     writeln!(
@@ -510,7 +520,37 @@ mod tests {
                 counts: Counts::default(),
             },
             complete,
+            report: None,
         }
+    }
+
+    #[test]
+    fn run_finished_prints_report_before_measures() {
+        let mut event = finished(
+            vec![pair(Verdict::Review, &["no measure better"], Change::Same)],
+            true,
+        );
+        if let RunEvent::RunFinished { report, .. } = &mut event {
+            *report = Some(Box::new(crate::report::RunReport {
+                meta: crate::report::ReportMeta {
+                    run_id: "r".into(),
+                    pack: "p".into(),
+                    assistants: vec!["mock".into()],
+                    trials: 1,
+                    results: "/tmp/run".into(),
+                    complete: true,
+                    cancelled: false,
+                },
+                status: None,
+                headline: vec!["Result: candidate 1/1 passed".into()],
+                tasks: Vec::new(),
+            }));
+        }
+        let out = render(&[event]);
+        let report = out.find("Result: candidate 1/1 passed").expect(&out);
+        let verdict = out.find("Verdict (").expect(&out);
+        assert!(report < verdict, "{out}");
+        assert_eq!(out.lines().last(), Some("Results: /tmp/run"));
     }
 
     #[test]

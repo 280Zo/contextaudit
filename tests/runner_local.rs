@@ -133,6 +133,9 @@ async fn writes_one_row_per_trial() {
         assert_eq!(row["assistant"], "mock");
         assert_eq!(row["model"], "aware");
     }
+    let report = fs::read_to_string(result.run_dir.join("report.md")).unwrap();
+    assert!(report.contains("Result: candidate"), "{report}");
+    assert!(report.contains("synthetic-scheduler"), "{report}");
 
     let manifest = json(&result.run_dir.join("manifest.json"));
     assert_eq!(manifest["schema"], 2);
@@ -372,7 +375,10 @@ async fn cancel_writes_incomplete_artifacts() {
         events.last(),
         Some(RunEvent::RunFinished {
             complete: false,
+            report: Some(_),
             ..
         })
     ));
+    let report = fs::read_to_string(result.run_dir.join("report.md")).unwrap();
+    assert!(report.contains("Run cancelled"), "{report}");
 }

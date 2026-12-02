@@ -19,6 +19,7 @@ pub const SCHEMA: u32 = 2;
 pub const TRIALS_FILE: &str = "trials.jsonl";
 pub const MANIFEST_FILE: &str = "manifest.json";
 pub const SUMMARY_FILE: &str = "summary.json";
+pub const REPORT_FILE: &str = "report.md";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

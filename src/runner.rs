@@ -9,8 +9,8 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
 use crate::artifacts::{
-    AssistantInfo, MANIFEST_FILE, Manifest, PackInfo, SCHEMA, SUMMARY_FILE, Settings, TrialLog,
-    VariantInfo, Variants, io_err, write_json,
+    AssistantInfo, MANIFEST_FILE, Manifest, PackInfo, REPORT_FILE, SCHEMA, SUMMARY_FILE, Settings,
+    TrialLog, VariantInfo, Variants, io_err, write_json,
 };
 use crate::assistant::ImageSpec;
 use crate::assistant::{Assistant, build_assistant_with};
@@ -306,6 +306,19 @@ async fn run_inner(
     let (run_dir, records, complete, scheduled) = executed?;
     let complete = complete && shutdown.is_ok();
     let summary = plan.finish(&run_dir, &records, complete)?;
+    let report = plan.report(
+        &run_dir,
+        &records,
+        &summary,
+        complete,
+        cancel.is_cancelled(),
+    );
+    // The report is a convenience: failing to write it never fails the run.
+    if let Err(error) = std::fs::write(run_dir.join(REPORT_FILE), report.markdown()) {
+        let _ = events.send(RunEvent::Notice {
+            message: format!("{REPORT_FILE} could not be written: {error}"),
+        });
+    }
     if let Err(source) = shutdown {
         return Err(RunError::Shutdown {
             source,
@@ -317,6 +330,7 @@ async fn run_inner(
     let _ = events.send(RunEvent::RunFinished {
         summary: summary.clone(),
         complete,
+        report: Some(Box::new(report)),
     });
     Ok(RunResult {
         run_dir,
@@ -796,6 +810,33 @@ impl Plan<'_> {
         write_json(&run_dir.join(SUMMARY_FILE), &summary)?;
         write_json(&run_dir.join(MANIFEST_FILE), &self.manifest(complete))?;
         Ok(summary)
+    }
+
+    fn report(
+        &self,
+        run_dir: &Path,
+        records: &[TrialRecord],
+        summary: &Summary,
+        complete: bool,
+        cancelled: bool,
+    ) -> crate::report::RunReport {
+        let meta = crate::report::ReportMeta {
+            run_id: self.run_id.clone(),
+            pack: self.pack.name.clone(),
+            assistants: self
+                .assistants
+                .iter()
+                .map(|a| match a.model() {
+                    Some(model) => format!("{}/{model}", a.name()),
+                    None => a.name().to_owned(),
+                })
+                .collect(),
+            trials: self.args.trials,
+            results: run_dir.to_owned(),
+            complete,
+            cancelled,
+        };
+        crate::report::build(meta, summary, records)
     }
 
     fn manifest(&self, complete: bool) -> Manifest {

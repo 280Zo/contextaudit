@@ -129,6 +129,7 @@ pub fn build(fixture: &DemoFixture, seed: u64) -> Result<DemoReplay, DemoError> 
         inputs.push(DashboardInput::Run(RunEvent::RunFinished {
             summary,
             complete,
+            report: None,
         }));
     }
     Ok(DemoReplay {

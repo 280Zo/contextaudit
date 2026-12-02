@@ -84,7 +84,7 @@ Each task runs three times (`--trials`, default 3) for each of three variants: n
 
 In an interactive terminal, the dashboard shows the current trial, its elapsed time and how many trials have finished. Use `--plain` for line-by-line output, which is also the default when input or output is redirected. Plain mode prints each trial's start and finish, with a progress line every 30 seconds while the trial runs.
 
-At the end you get a table comparing the candidate with the baseline (change, estimate, 95% interval and margin for each measure), a verdict of PASS, REVIEW or REGRESSION with the reasons behind it, and the folder holding `summary.json` and the other results. Press Ctrl+C to stop a run. After cleanup, contextaudit prints how many scheduled trials finished and where it saved the partial results.
+At the end you get the result in plain words: how many trials each variant passed, the pass-rate change and what it cost in output, money and time, then a table of every task by variant. The same result is saved as `report.md` in the run's folder, ready to read later or paste elsewhere. Below it come the full measure table (change, estimate, 95% interval and margin), a verdict of PASS, REVIEW or REGRESSION with the reasons behind it, and the folder holding `summary.json` and the other results. Press Ctrl+C to stop a run. After cleanup, contextaudit prints how many scheduled trials finished and where it saved the partial results.
 
 ### Smoke test without a real assistant
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- Runs end with a readable result: pass counts per variant, the pass-rate
+  change, its cost in output, money and time, and a table of every task by
+  variant with the task check, domain check, noticed counts and unusable
+  answers shown apart. The same result is saved as `report.md` in the run's
+  folder.
+- The dashboard shows each task's passes by variant while the run is going,
+  the latest finished trials, and the result on its final screen. Check
+  marks now show pass and fail correctly.
+- New pack `juice-edit-unseen`: five held-out tasks for measuring a context
+  file on flaws it was not written against.
+- The Node checker image moved to zod 4.6.7. Run `contextaudit setup` again
+  after upgrading so the Node tasks find their image.
+
 ## 0.1.4
 
 - `contextaudit run` opens a live dashboard in interactive terminals. Use
