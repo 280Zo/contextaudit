@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.5
 
 - Runs end with a readable result: pass counts per variant, the pass-rate
   change, its cost in output, money and time, and a table of every task by
@@ -12,8 +12,13 @@
   marks now show pass and fail correctly.
 - New pack `juice-edit-unseen`: five held-out tasks for measuring a context
   file on flaws it was not written against.
-- The Node checker image moved to zod 4.6.7. Run `contextaudit setup` again
-  after upgrading so the Node tasks find their image.
+- The Node checker image moved to zod 4.6.7, and every `juice-edit` task was
+  re-pinned and re-qualified against it. `juice-edit` and `juice-edit-unseen`
+  now need 0.1.5. After upgrading, reinstall the pack, for example with
+  `contextaudit pack add --force https://github.com/280Zo/contextaudit#packs/juice-edit`,
+  and run `contextaudit setup` again; a copy
+  installed under 0.1.4 keeps running the old image. `juice-edit` results
+  from the old image are not directly comparable with new ones.
 
 ## 0.1.4
 

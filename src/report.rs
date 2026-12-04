@@ -239,17 +239,17 @@ impl RunReport {
         }
         let _ = write!(
             out,
-            "\n## Run\n\n- Run: `{}`\n- Pack: `{}`\n- Assistant: {}\n- Trials per task and variant: {}\n- Results: `{}`\n- Status: {}\n",
-            display(&self.meta.run_id),
-            display(&self.meta.pack),
+            "\n## Run\n\n- Run: {}\n- Pack: {}\n- Assistant: {}\n- Trials per task and variant: {}\n- Results: {}\n- Status: {}\n",
+            code(&self.meta.run_id),
+            code(&self.meta.pack),
             self.meta
                 .assistants
                 .iter()
-                .map(|a| format!("`{}`", display(a)))
+                .map(|a| code(a))
                 .collect::<Vec<_>>()
                 .join(", "),
             self.meta.trials,
-            display(&self.meta.results.display().to_string()),
+            code(&self.meta.results.display().to_string()),
             match (self.meta.complete, self.meta.cancelled) {
                 (true, _) => "complete",
                 (false, true) => "cancelled (partial results)",
@@ -522,6 +522,17 @@ fn display(text: &str) -> String {
         out.push_str("...");
     }
     out
+}
+
+/// A Markdown code span that the text's own backticks cannot close.
+fn code(text: &str) -> String {
+    let text = display(text);
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    if longest == 0 {
+        return format!("`{text}`");
+    }
+    let fence = "`".repeat(longest + 1);
+    format!("{fence} {text} {fence}")
 }
 
 fn clip(text: &str, width: usize) -> String {
@@ -903,6 +914,29 @@ mod tests {
         let markdown = build(meta(true), &summary(true), &records).markdown();
         let row = markdown.lines().find(|line| line.contains("a b")).unwrap();
         assert_eq!(row.matches('|').count(), 5, "{row}");
+    }
+
+    #[test]
+    fn cancelled_before_any_trial_keeps_a_zero_result_line() {
+        let report = build(meta(false), &summary(false), &[]);
+        let head = report.headline.join("\n");
+        assert!(
+            head.contains("candidate 0/0 passed, baseline 0/0, no file 0/0"),
+            "{head}"
+        );
+        assert!(report.markdown().contains("0 trials finished"));
+    }
+
+    #[test]
+    fn backticks_in_the_results_path_cannot_break_the_code_span() {
+        let mut m = meta(true);
+        m.results = "/runs/a`b``c".into();
+        let markdown = build(m, &summary(true), &records()).markdown();
+        let line = markdown
+            .lines()
+            .find(|line| line.starts_with("- Results:"))
+            .unwrap();
+        assert_eq!(line, "- Results: ``` /runs/a`b``c ```", "{markdown}");
     }
 
     #[test]
